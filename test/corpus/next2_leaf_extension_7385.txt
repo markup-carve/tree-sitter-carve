@@ -281,4 +281,5 @@ std::vec[0] :a-[x] :a_[x] :ok[x] \::name[x]
 (document
   (leaf_extension
     (leaf_extension_marker_begin)
-    (extension_name)))
+    (extension_name)
+    (inline_attribute)))

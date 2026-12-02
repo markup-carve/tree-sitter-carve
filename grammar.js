@@ -705,11 +705,20 @@ module.exports = grammar({
         "[",
         optional(field("label", alias($._extension_content, $.content))),
         alias($._extension_end, "]"),
-        repeat(choice(field("attribute", $.inline_attribute), "{}")),
+        repeat(
+          field("attribute", alias($._leaf_attribute, $.inline_attribute)),
+        ),
         optional($._whitespace1),
         choice($._newline, $._eof_or_newline),
       ),
     extension_name: (_) => /[A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9])?/,
+    _leaf_attribute: ($) =>
+      seq(
+        $._curly_bracket_span_begin,
+        $._span_attribute_mark_begin,
+        optional(attributeArgs($)),
+        alias($._curly_bracket_span_end, "}"),
+      ),
 
     // `{$name .c}{.d}: value` (C2-B-236). The scanner reads the line whole at
     // `{$`; the value is one line of inline content.

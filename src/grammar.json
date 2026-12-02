@@ -942,21 +942,17 @@
         {
           "type": "REPEAT",
           "content": {
-            "type": "CHOICE",
-            "members": [
-              {
-                "type": "FIELD",
-                "name": "attribute",
-                "content": {
-                  "type": "SYMBOL",
-                  "name": "inline_attribute"
-                }
+            "type": "FIELD",
+            "name": "attribute",
+            "content": {
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_leaf_attribute"
               },
-              {
-                "type": "STRING",
-                "value": "{}"
-              }
-            ]
+              "named": true,
+              "value": "inline_attribute"
+            }
           }
         },
         {
@@ -989,6 +985,53 @@
     "extension_name": {
       "type": "PATTERN",
       "value": "[A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9])?"
+    },
+    "_leaf_attribute": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_curly_bracket_span_begin"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_span_attribute_mark_begin"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_attribute_args"
+                  },
+                  "named": true,
+                  "value": "args"
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_curly_bracket_span_end"
+          },
+          "named": false,
+          "value": "}"
+        }
+      ]
     },
     "snippet_definition": {
       "type": "SEQ",
