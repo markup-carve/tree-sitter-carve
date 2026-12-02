@@ -1,4 +1,6 @@
 const ELEMENT_PRECEDENCE = 100;
+// C2-I-094: both inline and leaf names end in a letter or digit.
+const EXTENSION_NAME = /(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])/;
 
 // A mention's or a tag's name, `tagName` in resources/carve-core.ohm.
 const NAME = /[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*/;
@@ -711,7 +713,7 @@ module.exports = grammar({
         optional($._whitespace1),
         choice($._newline, $._eof_or_newline),
       ),
-    extension_name: (_) => /[A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9])?/,
+    extension_name: (_) => EXTENSION_NAME,
     _leaf_attribute: ($) =>
       seq(
         $._curly_bracket_span_begin,
@@ -2546,8 +2548,7 @@ module.exports = grammar({
     // unbalanced `[` falls back to the first unescaped `]` (carve#4513).
     // The opener stays one token so a malformed run - no bracket, no
     // name - falls back to text rather than committing to an ERROR.
-    _extension_marker: (_) =>
-      token(seq(":", /[A-Za-z_](?:[A-Za-z0-9_-]*[A-Za-z0-9])?/, "[")),
+    _extension_marker: (_) => token(seq(":", EXTENSION_NAME, "[")),
     extension_inline: ($) =>
       seq(
         alias($._extension_marker, $.extension_marker_begin),

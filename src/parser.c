@@ -44171,8 +44171,8 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       END_STATE();
     case 80:
       if (lookahead == '\r') SKIP(80);
+      if (lookahead == '_') ADVANCE(247);
       if (('A' <= lookahead && lookahead <= 'Z') ||
-          lookahead == '_' ||
           ('a' <= lookahead && lookahead <= 'z')) ADVANCE(302);
       END_STATE();
     case 81:
@@ -48073,7 +48073,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
       ACCEPT_TOKEN(aux_sym__text_token1);
       if (lookahead == '-') ADVANCE(202);
       if (lookahead == ':') ADVANCE(257);
-      if (lookahead == '_') ADVANCE(230);
+      if (lookahead == '_') ADVANCE(246);
       if (lookahead == '+' ||
           ('0' <= lookahead && lookahead <= '9')) ADVANCE(201);
       if (('A' <= lookahead && lookahead <= 'Z') ||

@@ -1,0 +1,25 @@
+================================================================================
+7385: extension names reject a trailing underscore but allow a leading one
+================================================================================
+
+::_[x]
+
+::_a[x]
+
+::a_[x]
+
+:_[x] :_a[x] :a_[x]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph)
+  (leaf_extension
+    (leaf_extension_marker_begin)
+    name: (extension_name)
+    label: (content))
+  (paragraph)
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      content: (content))))
