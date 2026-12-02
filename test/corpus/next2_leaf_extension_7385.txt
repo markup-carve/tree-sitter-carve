@@ -1,0 +1,284 @@
+================================================================================
+7385: ticket input has leaf nodes, a glued div name and inline boundary rules
+================================================================================
+
+{#v}
+::youtube[dQw4w9WgXcQ]{title="Intro" width=640}
+
+::embed[`a]b`]
+
+:::note
+Body.
+:::
+
+std::vec[0] and \::name[x] and :a-[x] and :kbd[Ctrl]{}
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_attribute
+    (args
+      (identifier)))
+  (leaf_extension
+    (leaf_extension_marker_begin)
+    (extension_name)
+    (content)
+    (inline_attribute
+      (args
+        (key_value
+          (key)
+          (value))
+        (key_value
+          (key)
+          (value)))))
+  (leaf_extension
+    (leaf_extension_marker_begin)
+    (extension_name)
+    (content
+      (verbatim
+        (verbatim_marker_begin)
+        (content)
+        (verbatim_marker_end))))
+  (div
+    (div_marker_begin)
+    (admonition_type)
+    (content
+      (paragraph))
+    (div_marker_end))
+  (paragraph
+    (backslash_escape)
+    (extension_inline
+      (extension_marker_begin)
+      (content))
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
+
+================================================================================
+7385: a leaf label balances nested and escaped brackets
+================================================================================
+
+::a[x [y] \] z]
+
+--------------------------------------------------------------------------------
+
+(document
+  (leaf_extension
+    (leaf_extension_marker_begin)
+    (extension_name)
+    (content
+      (backslash_escape))))
+
+================================================================================
+7385: a leaf label skips code and math span brackets
+================================================================================
+
+::kbd[`]`]
+::a[`x[`]
+::m[$`a]`]
+
+--------------------------------------------------------------------------------
+
+(document
+  (leaf_extension
+    (leaf_extension_marker_begin)
+    (extension_name)
+    (content
+      (verbatim
+        (verbatim_marker_begin)
+        (content)
+        (verbatim_marker_end))))
+  (leaf_extension
+    (leaf_extension_marker_begin)
+    (extension_name)
+    (content
+      (verbatim
+        (verbatim_marker_begin)
+        (content)
+        (verbatim_marker_end))))
+  (leaf_extension
+    (leaf_extension_marker_begin)
+    (extension_name)
+    (content
+      (math
+        (math_marker)
+        (math_marker_begin)
+        (content)
+        (math_marker_end)))))
+
+================================================================================
+7385: leafs open inside list, quote and div containers
+================================================================================
+
+- ::a[x]
+
+> ::b[y]
+
+:::box
+::c[z]
+:::
+
+--------------------------------------------------------------------------------
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (leaf_extension
+          (leaf_extension_marker_begin)
+          (extension_name)
+          (content)))))
+  (block_quote
+    (block_quote_marker)
+    (content
+      (leaf_extension
+        (leaf_extension_marker_begin)
+        (extension_name)
+        (content))))
+  (div
+    (div_marker_begin)
+    (admonition_type)
+    (content
+      (leaf_extension
+        (leaf_extension_marker_begin)
+        (extension_name)
+        (content)))
+    (div_marker_end)))
+
+================================================================================
+7385: leafs open in a footnote and definition body
+================================================================================
+
+[^n]: ::a[x]
+
+:: term
+: ::b[y]
+
+--------------------------------------------------------------------------------
+
+(document
+  (footnote
+    (footnote_marker_begin)
+    (reference_label)
+    (footnote_marker_end)
+    (footnote_content
+      (leaf_extension
+        (leaf_extension_marker_begin)
+        (extension_name)
+        (content))))
+  (definition_list
+    (list_item
+      (list_marker_definition)
+      (term))
+    (list_item
+      (list_marker_description)
+      (leaf_extension
+        (leaf_extension_marker_begin)
+        (extension_name)
+        (content)))))
+
+================================================================================
+7385: a leaf with a suffix and a lazy paragraph line is text
+================================================================================
+
+::a[x] tail
+
+p
+::a[x]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph)
+  (paragraph))
+
+================================================================================
+7385: a leaf in a line block is text
+================================================================================
+
+::: |
+::a[x]
+:::
+
+--------------------------------------------------------------------------------
+
+(document
+  (div
+    (div_marker_begin)
+    (line_block_marker)
+    (content
+      (paragraph))
+    (div_marker_end)))
+
+================================================================================
+7385: glued div names open but glued labels and sigils stay text
+================================================================================
+
+:::note
+x
+:::
+
+:::[label]
+
+:::|
+
+--------------------------------------------------------------------------------
+
+(document
+  (div
+    (div_marker_begin)
+    (admonition_type)
+    (content
+      (paragraph))
+    (div_marker_end))
+  (paragraph)
+  (paragraph))
+
+================================================================================
+7385: colon prefix and trailing-name punctuation refuse extensions
+================================================================================
+
+std::vec[0] :a-[x] :a_[x] :ok[x] \::name[x]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))
+    (backslash_escape)
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
+
+================================================================================
+7385: an empty block after an inline extension is not an attribute
+================================================================================
+
+:kbd[Ctrl]{} :kbd[Ctrl]{.x}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
+
+================================================================================
+7385: leaf empty label and empty brace suffix
+================================================================================
+
+::a[]{}
+
+--------------------------------------------------------------------------------
+
+(document
+  (leaf_extension
+    (leaf_extension_marker_begin)
+    (extension_name)))
