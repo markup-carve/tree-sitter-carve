@@ -363,10 +363,12 @@ typedef enum {
   // (C2-I-128).
   SNIPPET_BLOCK_BEGIN,
   SNIPPET_USE_BEGIN,
+  LEAF_EXTENSION_BEGIN,
+  SPAN_ATTRIBUTE_MARK_BEGIN,
 } TokenType;
 
 // The size of `valid_symbols`, for the copies that edit one entry.
-#define EXTERNAL_TOKEN_COUNT (SNIPPET_USE_BEGIN + 1)
+#define EXTERNAL_TOKEN_COUNT (SPAN_ATTRIBUTE_MARK_BEGIN + 1)
 
 // The different blocks in Carve that we track,
 // in order to match or close them properly.
@@ -1017,18 +1019,6 @@ static const uint16_t STATE_TABLE_SEPARATOR_NEXT = 1 << 2;
 // column is `continuation_col`. Indent-based closing must wait until that
 // block ends, including for a fence body or later table rows.
 static const uint16_t STATE_LIST_CONTINUATION = 1 << 3;
-// Tracks that a colon-fence line in the CURRENT paragraph failed the opener
-// test, so the paragraph is left "expecting a closer" (PART 9 §12, NORMATIVE
-// since markup-carve/carve#778). While set, a BARE fence that would otherwise
-// open a new div is paragraph text instead: `::: {.x}` / `not a div` / `:::` is
-// ONE paragraph, and the absorption is not width-tagged, so a `::::` after a
-// malformed `:::` is absorbed too.
-//
-// It suppresses only the bare-fence-as-OPENER case. A valid non-bare opener
-// still interrupts (`::: {.x}` / `x` / `::: note` is a paragraph plus an
-// admonition), and a bare fence that CLOSES a div which is actually open is
-// still that closer. Cleared when the paragraph ends.
-static const uint16_t STATE_FENCE_ABSORBS = 1 << 4;
 // Tracks that the line just crossed was BLANK, and that an open block quote has
 // not yet been ended by it. `grammar.ebnf`'s lazy-continuation note is explicit
 // that a blank line ends the blockquote, so the `>` on the next line opens a NEW
@@ -1944,37 +1934,6 @@ static uint8_t count_blocks(Scanner *s, BlockType type) {
   return count;
 }
 
-/// TRUE when `column` sits SHORT of the innermost INDENTING container's
-/// content margin -- a lazy-continuation line, which belongs to the paragraph
-/// above it only because nothing in the outer context claimed it first.
-///
-/// Takes the column rather than reading `s->indent`, and that is the whole
-/// reason this is not simply `has_extra_indent`. `s->indent` is refreshed only
-/// when a scan STARTS at column 0; the paragraph-closing decision runs from
-/// the newline at the end of the PREVIOUS line, where it still holds whatever
-/// that line left behind - measured as 0 for `  :::` at a list item's own
-/// content column, which would report every fence as lazy and answer nothing.
-/// The lexer's column is correct at that moment, because the container prefix
-/// has already been consumed by the time the decision is made.
-///
-/// Also deliberately narrower than `has_extra_indent` in the no-container
-/// case: that one reports "indented past column zero", and here the absence of
-/// an indenting container has to read as NOT lazy, since at the document root
-/// every line is at its own margin.
-///
-/// SCOPED TO INDENTING CONTAINERS ON PURPOSE. A block quote continues by its
-/// `>` markers rather than by indentation, so it never appears in
-/// `indenting_container` and never moves this margin. A quote has an escape
-/// boundary of its own, and `escapes_open_block_quote` below answers that one.
-static bool below_container_margin(Scanner *s, uint32_t column) {
-  // The attached block has its own column margin.
-  if (s->state & STATE_LIST_CONTINUATION) {
-    return false;
-  }
-  Block *b = indenting_container(s);
-  return b != NULL && column < b->data;
-}
-
 /// TRUE when a colon fence at `column` steps OUT of an open block quote: a
 /// quote is open, and the column is EXACTLY the margin of the context that
 /// holds it -- zero at the document root, the content column of the innermost
@@ -2014,7 +1973,7 @@ static bool below_container_margin(Scanner *s, uint32_t column) {
 /// same rule), and so is the `- item` / `  > para` / `  :::note` / `  body` /
 /// ` :::` / ` tail` form one column short of the item's content column.
 ///
-/// The margin is `content_col`, NOT the `data` that `below_container_margin`
+/// The margin is `content_col`, NOT the `data` that `has_extra_indent`
 /// uses. The two questions differ: that one asks whether a line escapes a LIST
 /// ITEM, whose boundary is the MARKER's column, and this one asks whether the
 /// line would be a block OPENER outside the quote, which is a content column.
@@ -2813,10 +2772,9 @@ static bool colon_fence_metadata_tail_is_modeled(Scanner *s, TSLexer *lexer) {
 /// separator was consumed, `tabbed` when that separator run held a TAB, `c` is
 /// the first character of the tail.
 ///
-/// A bare fence, a `[label]` (glued or not), and a line-block bar, hard-break
-/// backslash or class name AFTER a separator are openers. A `{` attribute
-/// block, a glued class name is not - those lines
-/// are paragraph text per PART 9 §12.
+/// A bare fence, a glued or spaced name, and a label, sigil or title after a
+/// separator are openers. A glued label or sigil and an attribute block are
+/// paragraph text under C2-B-119.
 ///
 /// The backslash form is the one tail that cannot be answered from its first
 /// character, so this takes the lexer and reads past it. Both callers scan
@@ -2864,10 +2822,8 @@ static bool colon_fence_tail_opens_block(Scanner *s, TSLexer *lexer, bool bare,
   // tab never satisfies it. The colon fence has ONE separator slot and all four
   // openers share it - `:::` + separator + (`note` | `|` | `\` | `[label]`)
   // decides between an admonition, a line block, a local hard-break block and a
-  // div - so the answer is the same for every tail, and `div_open` making the
-  // slot OPTIONAL is a different property from a different role: `:::[First]`
-  // opens glued and `::: [First]` opens spaced, but `:::` + tab + `[First]` is
-  // paragraph text.
+  // div - so the answer is the same for every tail except the name, which
+  // C2-B-119 also permits glued: `:::note` opens, while `:::[First]` does not.
   //
   // A tab is meaningful ONLY as indentation, and indentation is at the START of
   // a line (PART 9 §24 C1); a tab after a marker is neither (carve#692,
@@ -2885,7 +2841,7 @@ static bool colon_fence_tail_opens_block(Scanner *s, TSLexer *lexer, bool bare,
     return false;
   }
   if (c == '[') {
-    return colon_fence_label_slot_closes_the_line(s, lexer);
+    return spaced && colon_fence_label_slot_closes_the_line(s, lexer);
   }
   // The local hard-break block, `::: \` (grammar.ebnf
   // `local_hard_break_block_open = colon_fence:open, space, backslash`). It
@@ -2903,9 +2859,9 @@ static bool colon_fence_tail_opens_block(Scanner *s, TSLexer *lexer, bool bare,
     }
     return at_line_end(lexer) || lexer->eof(lexer);
   }
-  bool named = c == '|' || c == '>' || (c >= 'A' && c <= 'Z') ||
+  bool named = (c >= 'A' && c <= 'Z') ||
                (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
-  if (!spaced) {
+  if (!spaced && !named) {
     return false;
   }
   // A sigil selects the div. Any text behind it is invalid metadata in 0.2;
@@ -6877,11 +6833,9 @@ static bool scan_paragraph_closing_marker(Scanner *s, TSLexer *lexer) {
     }
     if (colons >= 3) {
       // A COLON FENCE ENDS THE PARAGRAPH ONLY WHEN IT IS REALLY A MARKER.
-      // Counting the colons and stopping here is what closed the paragraph one
-      // line early: `::: {.x}` is not an opener, so the line is paragraph text,
-      // yet the peek ended the paragraph on it and the trailing `:::` three
-      // lines down was then read as a fresh opener (#103). The tail test is
-      // the opener's own, shared rather than restated.
+      // Counting the colons alone would close the paragraph on `:::|`, whose
+      // glued sigil is text under C2-B-119. The tail test is the opener's own,
+      // shared rather than restated.
       bool spaced = false;
       bool tabbed = false;
       while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
@@ -6892,49 +6846,16 @@ static bool scan_paragraph_closing_marker(Scanner *s, TSLexer *lexer) {
       int32_t c = lexer->lookahead;
       bool bare = c == '\n' || c == '\r' || lexer->eof(lexer);
       if (!colon_fence_tail_opens_block(s, lexer, bare, spaced, tabbed, c, colons)) {
-        // Paragraph text - and from here the paragraph is "expecting a
-        // closer": a later BARE fence is text too (PART 9 §12).
-        s->state |= STATE_FENCE_ABSORBS;
+        // A refused opener is paragraph text; a later bare fence is a fresh
+        // block line under C2-B-119.
         return false;
       }
       if (!bare) {
-        // A valid opener carrying something interrupts even after a malformed
-        // sibling: `::: {.x}` / `x` / `::: note` is a paragraph plus an
-        // admonition in every engine.
+        // A valid opener carrying something interrupts a paragraph.
         return true;
       }
-      // Bare. A closer for a div that is actually open is still that closer,
-      // absorption or not - the flag only suppresses opening a NEW div.
-      if (number_of_colon_fence_blocks_from_top(s, colons) > 0) {
-        return true;
-      }
-      // ...and the absorption is the PARAGRAPH's, so it reaches only as far as
-      // the container that paragraph lives in. A fence BELOW the container's
-      // content margin is a lazy-continuation line: the outer context is
-      // offered it first, and out there no paragraph is expecting a closer, so
-      // it ends the item and opens its div. `- item` / `:::note` / `body` /
-      // `:::` / `tail` is a one-item list plus a div holding `tail` in
-      // carve-js, carve-php and carve-rs alike, at any fence width
-      // (tree-sitter-carve#106).
-      //
-      // Only this consumption side needs the margin; the SETTING side is
-      // already right. A malformed fence absorbed lazily still governs a later
-      // fence at the item's own column - `- item` / `:::note` / `  body` /
-      // `  :::` / `  tail` is one item in all three engines, where the same
-      // `  :::` without the `:::note` above it opens a div inside the item.
-      //
-      // A block quote reaches only as far too, and because it continues by its
-      // `>` markers rather than by indentation its boundary is asked
-      // separately: an unmarked fence at the margin of the context HOLDING the
-      // quote is offered to that context first, and out there nothing is
-      // expecting a closer. `> para` / `:::note` / `body` / `:::` / `tail` is a
-      // quote holding one paragraph plus a document-level div in carve-js,
-      // carve-php and carve-rs alike, while the same document with every line
-      // marked is a single quoted paragraph (tree-sitter-carve#114).
-      if (s->state & STATE_FENCE_ABSORBS) {
-        return escapes_open_block_quote(s, marker_column) ||
-               below_container_margin(s, marker_column);
-      }
+      // A bare run ends this paragraph and closes an open div or opens an
+      // empty one. A refused opener earlier in the paragraph does not claim it.
       return true;
     }
     Block *open_list = find_list(s);
@@ -8564,6 +8485,90 @@ static bool parse_list_item_end(Scanner *s, TSLexer *lexer,
   return true;
 }
 
+// A matched code run hides its brackets from the leaf label's line shape.
+// An unmatched run is rewound so its brackets remain ordinary label text.
+static bool leaf_code_closes(BracketProbe *probe, uint32_t after_open,
+                             uint32_t width) {
+  TSLexer *lexer = &probe->lexer;
+  while (!lexer->eof(lexer) && !at_line_end(lexer)) {
+    if (lexer->lookahead != '`') {
+      advance(probe->scanner, lexer);
+      continue;
+    }
+    uint32_t run = 0;
+    while (lexer->lookahead == '`') {
+      ++run;
+      advance(probe->scanner, lexer);
+    }
+    if (run == width) return true;
+  }
+  bracket_probe_rewind(probe, after_open);
+  return false;
+}
+
+// Called just after `::`. The marker ends at those two colons while this
+// reads the complete name, label and optional attribute suffix on one line.
+static bool scan_leaf_extension(Scanner *s, TSLexer *lexer) {
+  for (uint32_t i = 0; i < s->open_blocks->size; ++i) {
+    Block *block = *array_get(s->open_blocks, i);
+    if (block->type == DIV && (block->flags & BLOCK_FLAG_LINE_BLOCK)) return false;
+  }
+  int32_t first = lexer->lookahead;
+  if (!((first >= 'A' && first <= 'Z') ||
+        (first >= 'a' && first <= 'z') || first == '_')) return false;
+  int32_t last = 0;
+  do {
+    last = lexer->lookahead;
+    advance(s, lexer);
+  } while (carve_is_alnum_ascii(lexer->lookahead) ||
+           lexer->lookahead == '-' || lexer->lookahead == '_');
+  if (last == '-' || last == '_' || lexer->lookahead != '[') return false;
+  advance(s, lexer);
+
+  BracketProbe probe = bracket_probe_new(s, lexer);
+  TSLexer *look = &probe.lexer;
+  uint32_t depth = 1, close_column = 0;
+  bool closed = false;
+  while (!look->eof(look) && !at_line_end(look)) {
+    if (look->lookahead == '\\') {
+      advance(s, look);
+      if (!look->eof(look) && !at_line_end(look)) advance(s, look);
+      continue;
+    }
+    if (look->lookahead == '`') {
+      uint32_t run = 0;
+      while (look->lookahead == '`') { ++run; advance(s, look); }
+      leaf_code_closes(&probe, probe.position, run);
+      continue;
+    }
+    if (look->lookahead == '[') ++depth;
+    if (look->lookahead == ']' && --depth == 0) {
+      close_column = bracket_probe_column_at(&probe, probe.position);
+      advance(s, look);
+      closed = true;
+      break;
+    }
+    advance(s, look);
+  }
+  uint8_t items = s->attribute_items;
+  bool saw_id = s->attribute_saw_id;
+  bool valid = closed;
+  while (valid && look->lookahead == '{') {
+    valid = scan_valid_inline_attribute(s, look);
+  }
+  while (valid && (look->lookahead == ' ' || look->lookahead == '\t')) advance(s, look);
+  valid = valid && (at_line_end(look) || look->eof(look));
+  s->attribute_items = items;
+  s->attribute_saw_id = saw_id;
+  array_delete(&probe.characters);
+  if (!valid || close_column + 1 >= (UINT32_C(1) << EXTENSION_CLOSE_COLUMN_BITS)) return false;
+  push_inline_flagged(s, EXTENSION, 0, INLINE_BRACED);
+  peek_inline(s)->literal_closes =
+      (s->host_newlines << EXTENSION_CLOSE_COLUMN_BITS) | (close_column + 1);
+  lexer->result_symbol = LEAF_EXTENSION_BEGIN;
+  return true;
+}
+
 static bool parse_colon(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   // Nothing block-level opens inside a code fence - the body is data. The
   // heading scanner has carried this guard since it was written; the colon
@@ -8597,7 +8602,7 @@ static bool parse_colon(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
                     valid_symbols[BLOCK_CLOSE];
   bool can_be_definition = valid_symbols[LIST_MARKER_DEFINITION] ||
                            valid_symbols[LIST_MARKER_DESCRIPTION];
-  if (!can_be_definition && !can_be_div) {
+  if (!can_be_definition && !can_be_div && !valid_symbols[LEAF_EXTENSION_BEGIN]) {
     return false;
   }
 #ifdef DEBUG
@@ -8688,6 +8693,15 @@ static bool parse_colon(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     // Not a term: fall through to the div branch with TWO colons already
     // consumed, so `:::` and deeper still open a container.
     colons_consumed = 2;
+    if (valid_symbols[LEAF_EXTENSION_BEGIN] && !valid_symbols[ERROR] &&
+        at_block_opener_margin(s, start_col) &&
+        ((lexer->lookahead >= 'A' && lexer->lookahead <= 'Z') ||
+         (lexer->lookahead >= 'a' && lexer->lookahead <= 'z') ||
+         lexer->lookahead == '_')) {
+      mark_end(s, lexer);
+      if (scan_leaf_extension(s, lexer)) return true;
+      if (lexer->lookahead != ':') return false;
+    }
   } else if (lexer->lookahead == ' ') {
 
     // A definition DESCRIPTION: `:` plus one or more spaces. The full run is
@@ -8782,12 +8796,9 @@ static bool parse_colon(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     // (`::: {.x}`) or any other lead char makes the line a literal paragraph
     // per the spec, so refuse the div opener there.
     //
-    // A CLASS, a line-block bar or a hard-break backslash needs the separator
-    // space: `:::note`, `:::|` and `:::\` are paragraphs in every engine, the
-    // same rule every other marker follows. A bare fence and a glued `[label]`
-    // do not - `:::` alone opens a div and `:::[First]` opens a labelled one,
-    // both checked against the engine. And the separator has to be a LITERAL
-    // space in all four: a tab there opens nothing (carve#886), which is why
+    // A NAME may be glued (`:::note`, C2-B-119). A label, sigil or title
+    // needs a literal-space separator: `:::[First]`, `:::|` and `:::\` are
+    // paragraph text. A tab there opens nothing (carve#886), which is why
     // `tabbed` is tracked alongside `spaced`. The test lives in
     // `colon_fence_tail_opens_block` so the paragraph-closing peek applies the
     // SAME one.
@@ -8808,13 +8819,6 @@ static bool parse_colon(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     // the tail test reads past the mark exactly as it does for `|`.
     mark_end(s, lexer);
     bool ok = colon_fence_tail_opens_block(s, lexer, bare, spaced, tabbed, c, colons);
-    // ...and a bare fence is not an opener at all while the open paragraph is
-    // absorbing: after a malformed `::: {.x}` the trailing `:::` is text, at
-    // any width (PART 9 §12). The peek above normally keeps the parser inside
-    // the paragraph so this branch is not reached, but the two must agree.
-    if (ok && bare && (s->state & STATE_FENCE_ABSORBS)) {
-      ok = false;
-    }
     if (!ok) {
       // EMIT rather than refuse. Refusing leaves the lexer past the colons -
       // `mark_end` above already committed the token to them - and the `{`
@@ -8827,11 +8831,6 @@ static bool parse_colon(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       // through to a paragraph. `BLOCK_CLOSE` cannot be borrowed here because there is no
       // block to close, hence a token of its own that produces no node.
       if (valid_symbols[NOT_A_CONTAINER_OPENER]) {
-        // The line starts a paragraph that is now expecting a closer, so a
-        // later bare fence inside it is text rather than a new div - the
-        // half of §12 that the peek alone cannot see, because the malformed
-        // line is BEHIND the position it looks from.
-        s->state |= STATE_FENCE_ABSORBS;
         lexer->result_symbol = NOT_A_CONTAINER_OPENER;
         return true;
       }
@@ -12549,7 +12548,7 @@ static bool scan_continuation_marker_at_paragraph_end(Scanner *s,
 ///
 /// TAKES THE COLUMN, never `s->indent`. The peek runs from the newline at the
 /// END of the previous line, so `s->indent` still holds whatever that line left
-/// behind - the same trap `below_container_margin` documents, and the reason
+/// behind - the same trap `has_extra_indent` documents, and the reason
 /// this is not simply `!has_extra_indent`. The lexer's column is correct at
 /// that moment because the container prefix has already been consumed.
 ///
@@ -13850,10 +13849,6 @@ static bool parse_close_paragraph(Scanner *s, TSLexer *lexer) {
     s->drop_close_markers = 0;
   }
 
-  // The paragraph is over, so whatever malformed fence it absorbed no longer
-  // governs the next one: `::: {.x}` / `x` / blank / `:::` ends with a real
-  // div in every engine.
-  s->state &= ~STATE_FENCE_ABSORBS;
   s->state &= ~STATE_MULTILINE_IDENTIFIER;
   Block *note = peek_block(s);
   if (note && note->type == FOOTNOTE &&
@@ -14129,7 +14124,6 @@ static bool parse_newline(Scanner *s, TSLexer *lexer,
   // A plain NEWLINE (rather than NEWLINE_INLINE) is the end of the paragraph,
   // which is where the §12 absorption stops - see `parse_close_paragraph`.
   if (valid_symbols[NEWLINE]) {
-    s->state &= ~STATE_FENCE_ABSORBS;
     // The token end is pinned, so reading the next line here is free.
     s->state &= ~(STATE_QUOTED_FENCE_CLOSER | STATE_QUOTED_LINE_SHORT_OF_ITEM);
     if (scan_quoted_code_fence_closer(s, lexer)) {
@@ -14145,7 +14139,6 @@ static bool parse_newline(Scanner *s, TSLexer *lexer,
   }
 
   if (valid_symbols[EOF_OR_NEWLINE]) {
-    s->state &= ~STATE_FENCE_ABSORBS;
     // A caption keeps the bit for the line start, which closes it.
     if (newline_column == 0 && top && is_list(top->type)) {
       s->blank_line_taken = true;
@@ -18514,6 +18507,10 @@ static bool parse_attribute_mark_begin(Scanner *s, TSLexer *lexer,
                                        const bool *valid_symbols) {
   mark_end(s, lexer);
   bool well_formed = scan_inline_attribute_body(s, lexer);
+  // C2-I-040: an empty block attaches only to a bracket pair's span.
+  // A link, note, extension or other inline host leaves it as text.
+  if (well_formed && s->attribute_items == 0 &&
+      !valid_symbols[SPAN_ATTRIBUTE_MARK_BEGIN]) well_formed = false;
   TokenType shared = inline_begin_token(CURLY_BRACKET_SPAN);
   if (!well_formed) {
     return valid_symbols[shared] &&
@@ -18527,7 +18524,8 @@ static bool parse_attribute_mark_begin(Scanner *s, TSLexer *lexer,
   if (!mark_span_begin(s, lexer, attribute_only, CURLY_BRACKET_SPAN, shared)) {
     return false;
   }
-  lexer->result_symbol = ATTRIBUTE_MARK_BEGIN;
+  lexer->result_symbol = valid_symbols[SPAN_ATTRIBUTE_MARK_BEGIN]
+      ? SPAN_ATTRIBUTE_MARK_BEGIN : ATTRIBUTE_MARK_BEGIN;
   return true;
 }
 
@@ -21005,7 +21003,8 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   if (parse_span(s, lexer, valid_symbols, PARENS_SPAN)) {
     return true;
   }
-  if (valid_symbols[ATTRIBUTE_MARK_BEGIN]) {
+  if (valid_symbols[ATTRIBUTE_MARK_BEGIN] ||
+      valid_symbols[SPAN_ATTRIBUTE_MARK_BEGIN]) {
     return parse_attribute_mark_begin(s, lexer, valid_symbols);
   }
   if (parse_span(s, lexer, valid_symbols, CURLY_BRACKET_SPAN)) {

@@ -1,4 +1,6 @@
 const ELEMENT_PRECEDENCE = 100;
+// C2-I-094: both inline and leaf names end in a letter or digit.
+const EXTENSION_NAME = /(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])/;
 
 // A mention's or a tag's name, `tagName` in resources/carve-core.ohm.
 const NAME = /[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*/;
@@ -111,6 +113,7 @@ function inlineElement($, options) {
         seq($._glued_tag, repeat($._glued_marker)),
         $._glued_symbol,
         $._glued_extension_name,
+        $._colon_extension_text,
         $._sigil_run_text,
         $._sigil_name_text,
         $._attribute_atom_text,
@@ -648,6 +651,7 @@ module.exports = grammar({
         $.table,
         $.footnote,
         $.div,
+        $.leaf_extension,
         $.raw_block,
         $.code_block,
         $.thematic_break,
@@ -693,6 +697,30 @@ module.exports = grammar({
     _snippet_block_use: ($) => snippetUse($, $._snippet_block_begin),
     snippet_use: ($) => snippetUse($, $._snippet_use_begin),
     snippet_name: (_) => /[A-Za-z0-9_][A-Za-z0-9_-]*/,
+
+    // A leaf's marker is offered only after the scanner proves that its
+    // matching label and glued attribute blocks fill one physical line.
+    leaf_extension: ($) =>
+      seq(
+        alias($._leaf_extension_begin, $.leaf_extension_marker_begin),
+        field("name", $.extension_name),
+        "[",
+        optional(field("label", alias($._extension_content, $.content))),
+        alias($._extension_end, "]"),
+        repeat(
+          field("attribute", alias($._leaf_attribute, $.inline_attribute)),
+        ),
+        optional($._whitespace1),
+        choice($._newline, $._eof_or_newline),
+      ),
+    extension_name: (_) => EXTENSION_NAME,
+    _leaf_attribute: ($) =>
+      seq(
+        $._curly_bracket_span_begin,
+        $._span_attribute_mark_begin,
+        optional(attributeArgs($)),
+        alias($._curly_bracket_span_end, "}"),
+      ),
 
     // `{$name .c}{.d}: value` (C2-B-236). The scanner reads the line whole at
     // `{$`; the value is one line of inline content.
@@ -1564,11 +1592,8 @@ module.exports = grammar({
             // ADMONITION, with an optional quoted custom title and an optional
             // bracketed [label] (a grouping id; PART 9 §12).
             //
-            // The class needs a SPACE after the fence. `:::note` glued is a
-            // paragraph in every engine - the separator rule that governs every
-            // other marker governs this one - and accepting it colored a
-            // malformed opener as a real container. A glued [label] is a
-            // different case and stays valid below: `:::[First]` does open.
+            // A name may be glued to the fence (`:::note`, C2-B-119). A
+            // label, title or sigil needs a separating space.
             //
             // Titles and labels require spaces. Invalid metadata is retained as
             // one inert node; the kind and container body still parse (corpus 537).
@@ -1591,8 +1616,8 @@ module.exports = grammar({
                 ),
               ),
             ),
-            // Bare [label] with no type word (a typeless tab member); it may
-            // sit directly against the fence (`:::[First]`) or after a space.
+            // Bare [label] with no type word (a typeless tab member) follows
+            // the fence's separator space.
             seq(field("label", $.code_block_label)),
             seq(
               field("title", $.div_title),
@@ -2523,7 +2548,7 @@ module.exports = grammar({
     // unbalanced `[` falls back to the first unescaped `]` (carve#4513).
     // The opener stays one token so a malformed run - no bracket, no
     // name - falls back to text rather than committing to an ERROR.
-    _extension_marker: (_) => token(seq(":", /[a-zA-Z_][a-zA-Z0-9_-]*/, "[")),
+    _extension_marker: (_) => token(seq(":", EXTENSION_NAME, "[")),
     extension_inline: ($) =>
       seq(
         alias($._extension_marker, $.extension_marker_begin),
@@ -3070,16 +3095,38 @@ module.exports = grammar({
             ELEMENT_PRECEDENCE,
             alias($._square_bracket_span_end, "]"),
           ),
-          field("attribute", $.inline_attribute),
+          field("attribute", alias($._span_attribute, $.inline_attribute)),
         ),
         // AN EMPTY BRACKET RUN IS A SPAN TOO: `[]{.c}` renders
         // `<span class="c"></span>`. `_inline` is a `repeat1`, so the pair
         // needs its own spelling, the same `"[]"` `link_text` already carries
         // for `[](u)` (#363).
-        seq("[]", field("attribute", $.inline_attribute)),
+        seq(
+          "[]",
+          field("attribute", alias($._span_attribute, $.inline_attribute)),
+        ),
       ),
 
     _bracketed_text_begin: (_) => "[",
+
+    // C2-I-040 permits a block with no part only behind a bracket span.
+    // Its own mark lets the scanner distinguish that host from all others.
+    _span_attribute: ($) =>
+      seq(
+        $._curly_bracket_span_begin,
+        $._span_attribute_mark_begin,
+        attributeArgs($),
+        alias($._curly_bracket_span_end, "}"),
+        repeat(
+          seq(
+            $._inline_attribute_continue,
+            "{",
+            $._span_attribute_mark_begin,
+            attributeArgs($),
+            alias($._curly_bracket_span_end, "}"),
+          ),
+        ),
+      ),
 
     // A continuation starts only where the next complete attribute is valid.
     // A malformed brace group stays independent text or markup.
@@ -3437,6 +3484,7 @@ module.exports = grammar({
     // `config:items[0]` holds no extension; the bracket after it stays one.
     _glued_extension_name: (_) =>
       token(prec(1, /[\p{L}\p{N}]+:[a-zA-Z_][a-zA-Z0-9_-]*/)),
+    _colon_extension_text: (_) => token(prec(1, /::[A-Za-z_][A-Za-z0-9_-]*\[/)),
 
     // `gluedMarker = ("@" | "#") tagName` (resources/carve-core.ohm): a marker
     // glued to the END of a name opens nothing, so `#i#j` is one tag and `#j`
@@ -3841,5 +3889,7 @@ module.exports = grammar({
     $._snippet_value_begin,
     $._snippet_block_begin,
     $._snippet_use_begin,
+    $._leaf_extension_begin,
+    $._span_attribute_mark_begin,
   ],
 });

@@ -207,6 +207,9 @@
 (symbol) @string.special.symbol
 
 (extension_inline) @function.macro
+(leaf_extension) @function.macro
+(leaf_extension_marker_begin) @punctuation.special
+(extension_name) @function.macro
 
 ; Reserved processor syntax (PART 9 section 19). The PARTS are captured, not the
 ; whole run: the directive's own context already keeps `#section` away from the
@@ -617,6 +620,9 @@
 
 (extension_inline
   content: (content) @string)
+
+(leaf_extension
+  label: (content) @string)
 
 ; The parts of a cell marker run, `|={> .x} `.
 (table_cell_attributes
