@@ -6580,14 +6580,14 @@ static TokenType scan_list_marker_token(Scanner *s, TSLexer *lexer) {
 }
 
 static bool scan_list_marker(Scanner *s, TSLexer *lexer) {
-  uint16_t indent = s->indent;
+  uint32_t column = line_column(s, lexer);
   TokenType marker = scan_list_marker_token(s, lexer);
   if (marker == IGNORED) return false;
   // A marker that would open a list and its item past the nesting cap is
   // text, so it ends no paragraph (C2-B-190).
   if (nesting_depth(s) + 2 > MAX_NESTING_DEPTH) {
     Block *top = peek_block(s);
-    if (!top || !is_list(top->type) || indent >= list_item_margin(s, top)) return false;
+    if (!top || !is_list(top->type) || column >= list_item_margin(s, top)) return false;
   }
   return true;
 }

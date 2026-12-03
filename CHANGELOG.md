@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixes
 
+- A list nested by indentation past the depth limit no longer turns the whole document into an `ERROR` node; the marker past the limit is text in the innermost item (C2-B-190, #814).
 - A caption in a list item, footnote or quote ends at a line not indented past its caret (#800).
 - An attribute line above a block snippet use is a paragraph, and stacked attribute lines in a quote or item attach to the block below (#806, #808).
 - Markers in quotes and footnotes end a label or line block only when that container owns them, and deeply nested brackets stop at the depth cap (#810).
