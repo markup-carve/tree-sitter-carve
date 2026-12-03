@@ -382,6 +382,9 @@ function symbolFallback($, options) {
   );
 }
 
+// The info string, the rest of the opener line and the body are hidden rules:
+// as optional slots of one sequence they expand into every combination, about
+// 11,000 parser states for each rule that uses them.
 function codeBlock($, beginToken) {
   return seq(
     alias(beginToken, $.code_block_marker_begin),
@@ -405,96 +408,8 @@ function codeBlock($, beginToken) {
     // document, sweep or battery could see; `a_whitespace_only_code_fence_tail_is_still_bare`
     // in `bindings/rust/lib.rs` is what sees it now.
     $._whitespace,
-    // Info string (PART 9 §2): an optional language, then an optional
-    // quoted "header", then an optional bracketed [label] -- in that order,
-    // each whitespace-separated from the preceding token. The first token
-    // may sit against the fence, so a bare header or label is also valid.
-    optional(
-      choice(
-        seq(
-          field("language", $.language),
-          // `code_fence_info = language_info, [space+, quoted_title],
-          // [space+, label]`: the two metadata slots take a RUN, and still
-          // no tab.
-          optional(
-            seq(
-              $._padding_spaces,
-              choice(
-                seq(
-                  field("header", $.code_block_header),
-                  optional(
-                    seq($._padding_spaces, field("label", $.code_block_label)),
-                  ),
-                ),
-                field("label", $.code_block_label),
-              ),
-            ),
-          ),
-        ),
-        seq(
-          field("header", $.code_block_header),
-          optional(seq($._padding_spaces, field("label", $.code_block_label))),
-        ),
-        field("label", $.code_block_label),
-      ),
-    ),
-    // TRAILING WHITESPACE ON THE OPENER LINE, for every info-string shape.
-    //
-    // PART 2 drops trailing whitespace on a content line before the line is
-    // read, so ```` ```js ```` and ```` ```js ```` with a trailing space are
-    // the SAME opener - which is exactly the reading grammar.ebnf gives the
-    // tab case (carve#1295: a tab with nothing after it "is trailing
-    // whitespace on a content line, PART 2 drops it"). The scanner already
-    // agrees: `code_fence_info_is_modeled` consumes the run after each
-    // token and returns true at the line end, ahead of every spelling and
-    // cardinality test.
-    //
-    // The GRAMMAR had nowhere to put those characters, so an opener the
-    // scanner had already committed to came back as an ERROR node covering
-    // the rest of the document, and the whole body went to inline parsing
-    // as live prose. That is the `_div_marker_begin` defect one construct
-    // over, and the same fix: the bare fence needs no slot because
-    // `_whitespace` above already holds its run, and every opener that
-    // carries an info string needs one.
-    //
-    // Spelled the same two disjoint tokens the colon fence uses.
-    // `_padding_spaces` is already the metadata separator inside the info
-    // string, so a run of spaces here is one token the parser resolves by
-    // lookahead - a quote or a bracket opens a padding slot, a line ending
-    // closes the opener - rather than a lexer ambiguity no conflict
-    // declaration could settle. A run CARRYING A TAB is the second token:
-    // a padding slot never takes a tab. A tabbed metadata tail is collected
-    // as invalid metadata when it has further text.
-    optional(
-      field(
-        "invalid_metadata",
-        alias($._container_invalid_metadata, $.invalid_metadata),
-      ),
-    ),
-    optional(choice($._padding_spaces, $._opener_trailing_tabs)),
-    choice($._newline, $._eof_or_newline),
-    optional(field("code", $.code)),
-    $._block_close,
-    optional(
-      // The reading that took the end marker wins. Both readings of the
-      // quoted closer's `>` can parse to the end of the document, and
-      // without this the one that left the fence unclosed was kept
-      // whenever the quote ended after it.
-      prec.dynamic(
-        1,
-        seq(
-          // A closer inside a quote keeps its `>` markers as marker nodes;
-          // the scanner decided at the newline that this line closes.
-          optional($._block_quote_prefix),
-          alias($._code_block_end, $.code_block_marker_end),
-          // A closer may carry trailing whitespace: the scanner's own
-          // closer test treats a whitespace-only tail as blank (#96), and
-          // every engine closes `\u0060\u0060\u0060   ` as a fence.
-          $._whitespace,
-          choice($._newline, $._eof_or_newline),
-        ),
-      ),
-    ),
+    $._code_block_opener_rest,
+    $._code_block_body,
   );
 }
 
@@ -540,7 +455,7 @@ module.exports = grammar({
     [$._nonparagraph_block, $.div],
     // After a quoted fence's `_block_close`, a `>` is either the closer's own
     // marker or the enclosing quote's; only the end marker after it decides.
-    [$.code_block],
+    [$._code_block_body],
     [$.raw_block],
     // An attribute line after `+` is either the attached block or the
     // attribute of the block after it; only that next line decides.
@@ -1705,6 +1620,105 @@ module.exports = grammar({
     _title_trailing_comment: (_) => token(seq(/[ \t]/, "%%", /[^"\r\n]*/)),
 
     code_block: ($) => codeBlock($, $._code_block_begin),
+    // Info string (PART 9 §2): an optional language, then an optional
+    // quoted "header", then an optional bracketed [label] -- in that order,
+    // each whitespace-separated from the preceding token. The first token
+    // may sit against the fence, so a bare header or label is also valid.
+    // `code_fence_info = language_info, [space+, quoted_title],
+    // Every form carries its own end of line, since a run of spaces is a
+    // separator or trailing whitespace by what follows it.
+    _code_block_opener_rest: ($) =>
+      choice(
+        $._code_block_opener_end,
+        seq(
+          field("language", $.language),
+          choice(
+            $._code_block_label_rest,
+            seq(
+              // `code_fence_info = language_info, [space+, quoted_title],
+              // [space+, label]`: the two metadata slots take a RUN, and
+              // still no tab.
+              $._padding_spaces,
+              field("header", $.code_block_header),
+              $._code_block_label_rest,
+            ),
+          ),
+        ),
+        seq(field("header", $.code_block_header), $._code_block_label_rest),
+        seq(field("label", $.code_block_label), $._code_block_opener_end),
+      ),
+    _code_block_label_rest: ($) =>
+      choice(
+        $._code_block_opener_end,
+        seq(
+          $._padding_spaces,
+          field("label", $.code_block_label),
+          $._code_block_opener_end,
+        ),
+      ),
+    _code_block_opener_end: ($) =>
+      seq(
+        // TRAILING WHITESPACE ON THE OPENER LINE, for every info-string shape.
+        //
+        // PART 2 drops trailing whitespace on a content line before the line is
+        // read, so ```` ```js ```` and ```` ```js ```` with a trailing space are
+        // the SAME opener - which is exactly the reading grammar.ebnf gives the
+        // tab case (carve#1295: a tab with nothing after it "is trailing
+        // whitespace on a content line, PART 2 drops it"). The scanner already
+        // agrees: `code_fence_info_is_modeled` consumes the run after each
+        // token and returns true at the line end, ahead of every spelling and
+        // cardinality test.
+        //
+        // The GRAMMAR had nowhere to put those characters, so an opener the
+        // scanner had already committed to came back as an ERROR node covering
+        // the rest of the document, and the whole body went to inline parsing
+        // as live prose. That is the `_div_marker_begin` defect one construct
+        // over, and the same fix: the bare fence needs no slot because
+        // `_whitespace` above already holds its run, and every opener that
+        // carries an info string needs one.
+        //
+        // Spelled the same two disjoint tokens the colon fence uses.
+        // `_padding_spaces` is already the metadata separator inside the info
+        // string, so a run of spaces here is one token the parser resolves by
+        // lookahead - a quote or a bracket opens a padding slot, a line ending
+        // closes the opener - rather than a lexer ambiguity no conflict
+        // declaration could settle. A run CARRYING A TAB is the second token:
+        // a padding slot never takes a tab. A tabbed metadata tail is collected
+        // as invalid metadata when it has further text.
+        optional(
+          field(
+            "invalid_metadata",
+            alias($._container_invalid_metadata, $.invalid_metadata),
+          ),
+        ),
+        optional(choice($._padding_spaces, $._opener_trailing_tabs)),
+        choice($._newline, $._eof_or_newline),
+      ),
+    _code_block_body: ($) =>
+      seq(
+        optional(field("code", $.code)),
+        $._block_close,
+        optional(
+          // The reading that took the end marker wins. Both readings of the
+          // quoted closer's `>` can parse to the end of the document, and
+          // without this the one that left the fence unclosed was kept
+          // whenever the quote ended after it.
+          prec.dynamic(
+            1,
+            seq(
+              // A closer inside a quote keeps its `>` markers as marker nodes;
+              // the scanner decided at the newline that this line closes.
+              optional($._block_quote_prefix),
+              alias($._code_block_end, $.code_block_marker_end),
+              // A closer may carry trailing whitespace: the scanner's own
+              // closer test treats a whitespace-only tail as blank (#96), and
+              // every engine closes `\u0060\u0060\u0060   ` as a fence.
+              $._whitespace,
+              choice($._newline, $._eof_or_newline),
+            ),
+          ),
+        ),
+      ),
     raw_block: ($) =>
       seq(
         alias($._code_block_begin, $.raw_block_marker_begin),
