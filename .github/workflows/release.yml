@@ -602,7 +602,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # The i686 manylinux container has no DNS on the ubuntu-26.04 image.
+        os: [ubuntu-24.04, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
       # pyproject.toml already carries [tool.cibuildwheel] with build = "cp38-*",
