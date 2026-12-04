@@ -1,0 +1,45 @@
+================================================================================
+7385: leaf suffixes with empty and nonempty attribute blocks in either order
+================================================================================
+
+::a[x]{.foo}{}
+::a[x]{}{.foo}
+::a[x]{.foo}{}{.bar}
+::a[x]{}{}
+
+--------------------------------------------------------------------------------
+
+(document
+  (leaf_extension
+    (leaf_extension_marker_begin)
+    name: (extension_name)
+    label: (content)
+    attribute: (inline_attribute
+      (args
+        (class)))
+    attribute: (inline_attribute))
+  (leaf_extension
+    (leaf_extension_marker_begin)
+    name: (extension_name)
+    label: (content)
+    attribute: (inline_attribute)
+    attribute: (inline_attribute
+      (args
+        (class))))
+  (leaf_extension
+    (leaf_extension_marker_begin)
+    name: (extension_name)
+    label: (content)
+    attribute: (inline_attribute
+      (args
+        (class)))
+    attribute: (inline_attribute)
+    attribute: (inline_attribute
+      (args
+        (class))))
+  (leaf_extension
+    (leaf_extension_marker_begin)
+    name: (extension_name)
+    label: (content)
+    attribute: (inline_attribute)
+    attribute: (inline_attribute)))

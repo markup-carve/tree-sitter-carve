@@ -1,4 +1,6 @@
 const ELEMENT_PRECEDENCE = 100;
+// C2-I-094: both inline and leaf names end in a letter or digit.
+const EXTENSION_NAME = /(?:[A-Za-z]|[A-Za-z_][A-Za-z0-9_-]*[A-Za-z0-9])/;
 
 // A mention's or a tag's name, `tagName` in resources/carve-core.ohm.
 const NAME = /[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*/;
@@ -111,6 +113,7 @@ function inlineElement($, options) {
         seq($._glued_tag, repeat($._glued_marker)),
         $._glued_symbol,
         $._glued_extension_name,
+        $._colon_extension_text,
         $._sigil_run_text,
         $._sigil_name_text,
         $._attribute_atom_text,
@@ -379,6 +382,9 @@ function symbolFallback($, options) {
   );
 }
 
+// The info string, the rest of the opener line and the body are hidden rules:
+// as optional slots of one sequence they expand into every combination, about
+// 11,000 parser states for each rule that uses them.
 function codeBlock($, beginToken) {
   return seq(
     alias(beginToken, $.code_block_marker_begin),
@@ -402,96 +408,8 @@ function codeBlock($, beginToken) {
     // document, sweep or battery could see; `a_whitespace_only_code_fence_tail_is_still_bare`
     // in `bindings/rust/lib.rs` is what sees it now.
     $._whitespace,
-    // Info string (PART 9 §2): an optional language, then an optional
-    // quoted "header", then an optional bracketed [label] -- in that order,
-    // each whitespace-separated from the preceding token. The first token
-    // may sit against the fence, so a bare header or label is also valid.
-    optional(
-      choice(
-        seq(
-          field("language", $.language),
-          // `code_fence_info = language_info, [space+, quoted_title],
-          // [space+, label]`: the two metadata slots take a RUN, and still
-          // no tab.
-          optional(
-            seq(
-              $._padding_spaces,
-              choice(
-                seq(
-                  field("header", $.code_block_header),
-                  optional(
-                    seq($._padding_spaces, field("label", $.code_block_label)),
-                  ),
-                ),
-                field("label", $.code_block_label),
-              ),
-            ),
-          ),
-        ),
-        seq(
-          field("header", $.code_block_header),
-          optional(seq($._padding_spaces, field("label", $.code_block_label))),
-        ),
-        field("label", $.code_block_label),
-      ),
-    ),
-    // TRAILING WHITESPACE ON THE OPENER LINE, for every info-string shape.
-    //
-    // PART 2 drops trailing whitespace on a content line before the line is
-    // read, so ```` ```js ```` and ```` ```js ```` with a trailing space are
-    // the SAME opener - which is exactly the reading grammar.ebnf gives the
-    // tab case (carve#1295: a tab with nothing after it "is trailing
-    // whitespace on a content line, PART 2 drops it"). The scanner already
-    // agrees: `code_fence_info_is_modeled` consumes the run after each
-    // token and returns true at the line end, ahead of every spelling and
-    // cardinality test.
-    //
-    // The GRAMMAR had nowhere to put those characters, so an opener the
-    // scanner had already committed to came back as an ERROR node covering
-    // the rest of the document, and the whole body went to inline parsing
-    // as live prose. That is the `_div_marker_begin` defect one construct
-    // over, and the same fix: the bare fence needs no slot because
-    // `_whitespace` above already holds its run, and every opener that
-    // carries an info string needs one.
-    //
-    // Spelled the same two disjoint tokens the colon fence uses.
-    // `_padding_spaces` is already the metadata separator inside the info
-    // string, so a run of spaces here is one token the parser resolves by
-    // lookahead - a quote or a bracket opens a padding slot, a line ending
-    // closes the opener - rather than a lexer ambiguity no conflict
-    // declaration could settle. A run CARRYING A TAB is the second token:
-    // a padding slot never takes a tab. A tabbed metadata tail is collected
-    // as invalid metadata when it has further text.
-    optional(
-      field(
-        "invalid_metadata",
-        alias($._container_invalid_metadata, $.invalid_metadata),
-      ),
-    ),
-    optional(choice($._padding_spaces, $._opener_trailing_tabs)),
-    choice($._newline, $._eof_or_newline),
-    optional(field("code", $.code)),
-    $._block_close,
-    optional(
-      // The reading that took the end marker wins. Both readings of the
-      // quoted closer's `>` can parse to the end of the document, and
-      // without this the one that left the fence unclosed was kept
-      // whenever the quote ended after it.
-      prec.dynamic(
-        1,
-        seq(
-          // A closer inside a quote keeps its `>` markers as marker nodes;
-          // the scanner decided at the newline that this line closes.
-          optional($._block_quote_prefix),
-          alias($._code_block_end, $.code_block_marker_end),
-          // A closer may carry trailing whitespace: the scanner's own
-          // closer test treats a whitespace-only tail as blank (#96), and
-          // every engine closes `\u0060\u0060\u0060   ` as a fence.
-          $._whitespace,
-          choice($._newline, $._eof_or_newline),
-        ),
-      ),
-    ),
+    $._code_block_opener_rest,
+    $._code_block_body,
   );
 }
 
@@ -537,7 +455,7 @@ module.exports = grammar({
     [$._nonparagraph_block, $.div],
     // After a quoted fence's `_block_close`, a `>` is either the closer's own
     // marker or the enclosing quote's; only the end marker after it decides.
-    [$.code_block],
+    [$._code_block_body],
     [$.raw_block],
     // An attribute line after `+` is either the attached block or the
     // attribute of the block after it; only that next line decides.
@@ -648,6 +566,7 @@ module.exports = grammar({
         $.table,
         $.footnote,
         $.div,
+        $.leaf_extension,
         $.raw_block,
         $.code_block,
         $.thematic_break,
@@ -693,6 +612,30 @@ module.exports = grammar({
     _snippet_block_use: ($) => snippetUse($, $._snippet_block_begin),
     snippet_use: ($) => snippetUse($, $._snippet_use_begin),
     snippet_name: (_) => /[A-Za-z0-9_][A-Za-z0-9_-]*/,
+
+    // A leaf's marker is offered only after the scanner proves that its
+    // matching label and glued attribute blocks fill one physical line.
+    leaf_extension: ($) =>
+      seq(
+        alias($._leaf_extension_begin, $.leaf_extension_marker_begin),
+        field("name", $.extension_name),
+        "[",
+        optional(field("label", alias($._extension_content, $.content))),
+        alias($._extension_end, "]"),
+        repeat(
+          field("attribute", alias($._leaf_attribute, $.inline_attribute)),
+        ),
+        optional($._whitespace1),
+        choice($._newline, $._eof_or_newline),
+      ),
+    extension_name: (_) => EXTENSION_NAME,
+    _leaf_attribute: ($) =>
+      seq(
+        $._curly_bracket_span_begin,
+        $._span_attribute_mark_begin,
+        optional(attributeArgs($)),
+        alias($._curly_bracket_span_end, "}"),
+      ),
 
     // `{$name .c}{.d}: value` (C2-B-236). The scanner reads the line whole at
     // `{$`; the value is one line of inline content.
@@ -1564,11 +1507,8 @@ module.exports = grammar({
             // ADMONITION, with an optional quoted custom title and an optional
             // bracketed [label] (a grouping id; PART 9 §12).
             //
-            // The class needs a SPACE after the fence. `:::note` glued is a
-            // paragraph in every engine - the separator rule that governs every
-            // other marker governs this one - and accepting it colored a
-            // malformed opener as a real container. A glued [label] is a
-            // different case and stays valid below: `:::[First]` does open.
+            // A name may be glued to the fence (`:::note`, C2-B-119). A
+            // label, title or sigil needs a separating space.
             //
             // Titles and labels require spaces. Invalid metadata is retained as
             // one inert node; the kind and container body still parse (corpus 537).
@@ -1591,8 +1531,8 @@ module.exports = grammar({
                 ),
               ),
             ),
-            // Bare [label] with no type word (a typeless tab member); it may
-            // sit directly against the fence (`:::[First]`) or after a space.
+            // Bare [label] with no type word (a typeless tab member) follows
+            // the fence's separator space.
             seq(field("label", $.code_block_label)),
             seq(
               field("title", $.div_title),
@@ -1680,6 +1620,105 @@ module.exports = grammar({
     _title_trailing_comment: (_) => token(seq(/[ \t]/, "%%", /[^"\r\n]*/)),
 
     code_block: ($) => codeBlock($, $._code_block_begin),
+    // Info string (PART 9 §2): an optional language, then an optional
+    // quoted "header", then an optional bracketed [label] -- in that order,
+    // each whitespace-separated from the preceding token. The first token
+    // may sit against the fence, so a bare header or label is also valid.
+    // `code_fence_info = language_info, [space+, quoted_title],
+    // Every form carries its own end of line, since a run of spaces is a
+    // separator or trailing whitespace by what follows it.
+    _code_block_opener_rest: ($) =>
+      choice(
+        $._code_block_opener_end,
+        seq(
+          field("language", $.language),
+          choice(
+            $._code_block_label_rest,
+            seq(
+              // `code_fence_info = language_info, [space+, quoted_title],
+              // [space+, label]`: the two metadata slots take a RUN, and
+              // still no tab.
+              $._padding_spaces,
+              field("header", $.code_block_header),
+              $._code_block_label_rest,
+            ),
+          ),
+        ),
+        seq(field("header", $.code_block_header), $._code_block_label_rest),
+        seq(field("label", $.code_block_label), $._code_block_opener_end),
+      ),
+    _code_block_label_rest: ($) =>
+      choice(
+        $._code_block_opener_end,
+        seq(
+          $._padding_spaces,
+          field("label", $.code_block_label),
+          $._code_block_opener_end,
+        ),
+      ),
+    _code_block_opener_end: ($) =>
+      seq(
+        // TRAILING WHITESPACE ON THE OPENER LINE, for every info-string shape.
+        //
+        // PART 2 drops trailing whitespace on a content line before the line is
+        // read, so ```` ```js ```` and ```` ```js ```` with a trailing space are
+        // the SAME opener - which is exactly the reading grammar.ebnf gives the
+        // tab case (carve#1295: a tab with nothing after it "is trailing
+        // whitespace on a content line, PART 2 drops it"). The scanner already
+        // agrees: `code_fence_info_is_modeled` consumes the run after each
+        // token and returns true at the line end, ahead of every spelling and
+        // cardinality test.
+        //
+        // The GRAMMAR had nowhere to put those characters, so an opener the
+        // scanner had already committed to came back as an ERROR node covering
+        // the rest of the document, and the whole body went to inline parsing
+        // as live prose. That is the `_div_marker_begin` defect one construct
+        // over, and the same fix: the bare fence needs no slot because
+        // `_whitespace` above already holds its run, and every opener that
+        // carries an info string needs one.
+        //
+        // Spelled the same two disjoint tokens the colon fence uses.
+        // `_padding_spaces` is already the metadata separator inside the info
+        // string, so a run of spaces here is one token the parser resolves by
+        // lookahead - a quote or a bracket opens a padding slot, a line ending
+        // closes the opener - rather than a lexer ambiguity no conflict
+        // declaration could settle. A run CARRYING A TAB is the second token:
+        // a padding slot never takes a tab. A tabbed metadata tail is collected
+        // as invalid metadata when it has further text.
+        optional(
+          field(
+            "invalid_metadata",
+            alias($._container_invalid_metadata, $.invalid_metadata),
+          ),
+        ),
+        optional(choice($._padding_spaces, $._opener_trailing_tabs)),
+        choice($._newline, $._eof_or_newline),
+      ),
+    _code_block_body: ($) =>
+      seq(
+        optional(field("code", $.code)),
+        $._block_close,
+        optional(
+          // The reading that took the end marker wins. Both readings of the
+          // quoted closer's `>` can parse to the end of the document, and
+          // without this the one that left the fence unclosed was kept
+          // whenever the quote ended after it.
+          prec.dynamic(
+            1,
+            seq(
+              // A closer inside a quote keeps its `>` markers as marker nodes;
+              // the scanner decided at the newline that this line closes.
+              optional($._block_quote_prefix),
+              alias($._code_block_end, $.code_block_marker_end),
+              // A closer may carry trailing whitespace: the scanner's own
+              // closer test treats a whitespace-only tail as blank (#96), and
+              // every engine closes `\u0060\u0060\u0060   ` as a fence.
+              $._whitespace,
+              choice($._newline, $._eof_or_newline),
+            ),
+          ),
+        ),
+      ),
     raw_block: ($) =>
       seq(
         alias($._code_block_begin, $.raw_block_marker_begin),
@@ -2523,7 +2562,7 @@ module.exports = grammar({
     // unbalanced `[` falls back to the first unescaped `]` (carve#4513).
     // The opener stays one token so a malformed run - no bracket, no
     // name - falls back to text rather than committing to an ERROR.
-    _extension_marker: (_) => token(seq(":", /[a-zA-Z_][a-zA-Z0-9_-]*/, "[")),
+    _extension_marker: (_) => token(seq(":", EXTENSION_NAME, "[")),
     extension_inline: ($) =>
       seq(
         alias($._extension_marker, $.extension_marker_begin),
@@ -3070,16 +3109,38 @@ module.exports = grammar({
             ELEMENT_PRECEDENCE,
             alias($._square_bracket_span_end, "]"),
           ),
-          field("attribute", $.inline_attribute),
+          field("attribute", alias($._span_attribute, $.inline_attribute)),
         ),
         // AN EMPTY BRACKET RUN IS A SPAN TOO: `[]{.c}` renders
         // `<span class="c"></span>`. `_inline` is a `repeat1`, so the pair
         // needs its own spelling, the same `"[]"` `link_text` already carries
         // for `[](u)` (#363).
-        seq("[]", field("attribute", $.inline_attribute)),
+        seq(
+          "[]",
+          field("attribute", alias($._span_attribute, $.inline_attribute)),
+        ),
       ),
 
     _bracketed_text_begin: (_) => "[",
+
+    // C2-I-040 permits a block with no part only behind a bracket span.
+    // Its own mark lets the scanner distinguish that host from all others.
+    _span_attribute: ($) =>
+      seq(
+        $._curly_bracket_span_begin,
+        $._span_attribute_mark_begin,
+        attributeArgs($),
+        alias($._curly_bracket_span_end, "}"),
+        repeat(
+          seq(
+            $._inline_attribute_continue,
+            "{",
+            $._span_attribute_mark_begin,
+            attributeArgs($),
+            alias($._curly_bracket_span_end, "}"),
+          ),
+        ),
+      ),
 
     // A continuation starts only where the next complete attribute is valid.
     // A malformed brace group stays independent text or markup.
@@ -3437,6 +3498,7 @@ module.exports = grammar({
     // `config:items[0]` holds no extension; the bracket after it stays one.
     _glued_extension_name: (_) =>
       token(prec(1, /[\p{L}\p{N}]+:[a-zA-Z_][a-zA-Z0-9_-]*/)),
+    _colon_extension_text: (_) => token(prec(1, /::[A-Za-z_][A-Za-z0-9_-]*\[/)),
 
     // `gluedMarker = ("@" | "#") tagName` (resources/carve-core.ohm): a marker
     // glued to the END of a name opens nothing, so `#i#j` is one tag and `#j`
@@ -3841,5 +3903,7 @@ module.exports = grammar({
     $._snippet_value_begin,
     $._snippet_block_begin,
     $._snippet_use_begin,
+    $._leaf_extension_begin,
+    $._span_attribute_mark_begin,
   ],
 });
