@@ -5848,6 +5848,31 @@
               "type": "CHOICE",
               "members": [
                 {
+                  "type": "SEQ",
+                  "members": [
+                    {
+                      "type": "FIELD",
+                      "name": "invalid_metadata",
+                      "content": {
+                        "type": "ALIAS",
+                        "content": {
+                          "type": "IMMEDIATE_TOKEN",
+                          "content": {
+                            "type": "PATTERN",
+                            "value": "[\"\\[][^\\r\\n]*"
+                          }
+                        },
+                        "named": true,
+                        "value": "invalid_metadata"
+                      }
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "_code_block_opener_end"
+                    }
+                  ]
+                },
+                {
                   "type": "SYMBOL",
                   "name": "_code_block_label_rest"
                 },
