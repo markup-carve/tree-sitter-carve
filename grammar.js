@@ -1633,6 +1633,13 @@ module.exports = grammar({
         seq(
           field("language", $.language),
           choice(
+            seq(
+              field(
+                "invalid_metadata",
+                alias(token.immediate(/["\[][^\r\n]*/), $.invalid_metadata),
+              ),
+              $._code_block_opener_end,
+            ),
             $._code_block_label_rest,
             seq(
               // `code_fence_info = language_info, [space+, quoted_title],

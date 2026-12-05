@@ -1,0 +1,23 @@
+================================================================================
+Glued label after a code fence language
+================================================================================
+
+```js[l]
+x
+```
+
+--------------------------------------------------------------------------------
+
+(document (code_block (code_block_marker_begin) language: (language) invalid_metadata: (invalid_metadata) code: (code) (code_block_marker_end)))
+
+================================================================================
+Glued title after a code fence language
+================================================================================
+
+```js"t"
+x
+```
+
+--------------------------------------------------------------------------------
+
+(document (code_block (code_block_marker_begin) language: (language) invalid_metadata: (invalid_metadata) code: (code) (code_block_marker_end)))
