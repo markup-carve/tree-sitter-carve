@@ -13,7 +13,7 @@
   "main": "bindings/node",
   "types": "bindings/node",
   "scripts": {
-    "generate": "tree-sitter generate",
+    "generate": "tree-sitter generate --abi 14",
     "test": "tree-sitter test && node scripts/metadata-query.mjs && node scripts/parser-size.mjs",
     "test:parser-warnings": "node scripts/parser-warnings.mjs",
     "format": "prettier --write grammar.js",
@@ -49,7 +49,7 @@
     "prebuildify": "^6.0.0",
     "prettier": "3.9.6",
     "tree-sitter": "0.25.0",
-    "tree-sitter-cli": "0.22.6",
+    "tree-sitter-cli": "0.27.2",
     "web-tree-sitter-lowest": "npm:web-tree-sitter@0.22.6",
     "web-tree-sitter-newest": "npm:web-tree-sitter@0.27.0"
   },
