@@ -1,5 +1,10 @@
 [
   {
+    "type": ":",
+    "named": false,
+    "fields": {}
+  },
+  {
     "type": "abbreviation_definition",
     "named": true,
     "fields": {
@@ -472,6 +477,11 @@
   {
     "type": "class",
     "named": false,
+    "fields": {}
+  },
+  {
+    "type": "class",
+    "named": true,
     "fields": {}
   },
   {
@@ -1550,6 +1560,7 @@
   {
     "type": "document",
     "named": true,
+    "root": true,
     "fields": {},
     "children": {
       "multiple": true,
@@ -2442,6 +2453,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "include_option_separator",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "inline_attribute",
@@ -4955,10 +4971,6 @@
     "named": false
   },
   {
-    "type": ":",
-    "named": false
-  },
-  {
     "type": "<",
     "named": false
   },
@@ -5144,10 +5156,6 @@
   },
   {
     "type": "include_option_name",
-    "named": true
-  },
-  {
-    "type": "include_option_separator",
     "named": true
   },
   {
