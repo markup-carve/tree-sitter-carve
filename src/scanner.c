@@ -54,8 +54,11 @@ static bool carve_is_grapheme_extender(int32_t c) {
 
 // #define DEBUG
 
-// Carve 0.2 keeps plus only as a table continuation row (C2-B-059).
-#define CARVE2_PLUS_ATTACHMENT 0
+// A column-0 `+` attaches the next block to a list item or quote (C2-B-059,
+// markup-carve/carve#7679); `plus_attach_host` narrows the 0.1 attachment
+// paths to that rule.
+#define CARVE2_PLUS_ATTACHMENT 1
+#define PLUS_ARMED 4
 // In Carve 0.2 a spaced run (`- - -`, `* * *`) is nested markers, not a
 // thematic break (C2-B-160).
 #define CARVE2_SPACED_BREAK 0
@@ -679,6 +682,8 @@ typedef struct {
   // Quote-prefix count of the next row of an attached table, or UINT8_MAX.
   uint8_t attached_row_prefix;
   // One bounded probe decides a lone `+` before the list can consume it.
+  // 1 accepted, 2 refused, 3 refused before a sibling item, 4 armed: a `+`
+  // ended the paragraph above it (C2-B-059 P3).
   uint8_t plus_decision;
   // Marker column plus one while a refused one-line paragraph is pending.
   uint8_t refused_plus_column;
@@ -1712,6 +1717,24 @@ static Block *peek_block(Scanner *s) {
   } else {
     return NULL;
   }
+}
+
+/// The 0.2 host test for a standalone `+` (C2-B-059 P1, P3): no quote mark
+/// before it and the innermost open container is a list item or a quote. The
+/// callers prove the line above is not blank.
+static bool plus_attach_host(Scanner *s) {
+  if (s->block_quote_level != 0) return false;
+  Block *top = peek_block(s);
+  return top && ((is_list(top->type) && top->type != LIST_DEFINITION) ||
+                 top->type == BLOCK_QUOTE);
+}
+
+/// A `+` under an item's closed block (no paragraph left to end) needs no
+/// arming: only a blank line above it refuses it (C2-B-059 P3).
+static bool plus_under_item_block(Scanner *s) {
+  Block *top = peek_block(s);
+  return top && is_list(top->type) && top->type != LIST_DEFINITION &&
+         !(s->state & STATE_AFTER_BLANK_LINE);
 }
 
 static Inline *peek_inline(Scanner *s) {
@@ -8062,7 +8085,8 @@ static bool parse_list_item_end(Scanner *s, TSLexer *lexer,
     return false;
   }
 
-  bool refused_plus = lexer->lookahead == '+' && s->plus_decision >= 2;
+  bool refused_plus = lexer->lookahead == '+' &&
+      (s->plus_decision == 2 || s->plus_decision == 3);
   bool refused_sibling = s->plus_decision == 3;
   uint32_t refused_col = refused_plus ? line_column(s, lexer) : 0;
 
@@ -10276,7 +10300,8 @@ static void note_fence_blank_quote_plus(Scanner *s, TSLexer *lexer) {
 // Decide the list's `+` before taking its bytes. The zero-width check lets a
 // refused marker close the list while leaving the whole `+` line as text.
 static bool scan_plus_owner_check(Scanner *s, TSLexer *lexer) {
-  if (lexer->lookahead != '+' || s->plus_decision != 0) return false;
+  bool armed = s->plus_decision == PLUS_ARMED;
+  if (lexer->lookahead != '+' || (s->plus_decision != 0 && !armed)) return false;
   Block *list = find_list(s);
   if (!list) return false;
   uint32_t column = line_column(s, lexer);
@@ -10310,10 +10335,34 @@ static bool scan_plus_owner_check(Scanner *s, TSLexer *lexer) {
   advance(s, lexer);
   while (lexer->lookahead == ' ' || lexer->lookahead == '\t') advance(s, lexer);
   if (!at_line_end(lexer) && !lexer->eof(lexer)) return false;
+  // A marker-line `+` takes the very next line when it starts at column 0, is
+  // no attribute line and continues no sibling item; otherwise it is item text
+  // (C2-B-059 P5). The lexer has moved past the `+`, so a refusal ends the scan.
+  if (first_block) {
+    bool takes = false;
+    if (!lexer->eof(lexer)) {
+      consume_line_end(s, lexer);
+      takes = !lexer->eof(lexer) && !at_line_end(lexer) &&
+          lexer->lookahead != ' ' && lexer->lookahead != '\t' &&
+          lexer->lookahead != '{';
+    }
+    if (takes) {
+      TokenType marker = scan_list_marker_token(s, lexer);
+      takes = !(marker != IGNORED && marker != LIST_MARKER_DESCRIPTION &&
+                marker_line_has_content(s, lexer) &&
+                list_marker_to_block(marker) == list->type);
+    }
+    if (!takes) {
+      s->plus_scan_spent = true;
+      return false;
+    }
+  }
   bool refused = false;
   bool sibling = false;
   if (!first_block) {
-    if (lexer->eof(lexer)) {
+    if (!armed && !plus_under_item_block(s)) {
+      refused = true;
+    } else if (lexer->eof(lexer)) {
       refused = true;
     } else {
       consume_line_end(s, lexer);
@@ -10340,7 +10389,8 @@ static bool scan_plus_owner_check(Scanner *s, TSLexer *lexer) {
             marker != LIST_MARKER_DESCRIPTION &&
             marker_line_has_content(s, lexer);
         sibling = item && list_marker_to_block(marker) == list->type;
-        refused = item;
+        // Another list's marker opens the attached block (C2-B-059 P6).
+        refused = sibling;
       }
     }
   }
@@ -10368,8 +10418,27 @@ static bool emit_plus_line(Scanner *s, TSLexer *lexer,
                             const bool *valid_symbols,
                             uint32_t marker_column) {
   uint32_t col_base = s->col_base;
+  bool marker_line = s->marker_end_col != 0 &&
+      marker_column == s->marker_end_col;
+  // C2-B-059: a standalone `+` needs a column-0 line, an item or quote host
+  // and no blank line above; a `+` in an attached block is text.
+  if (!marker_line &&
+      (marker_column != 0 || !plus_attach_host(s) ||
+       (s->plus_decision != PLUS_ARMED && s->plus_decision != 1))) {
+    s->plus_scan_spent = true;
+    return false;
+  }
+  s->plus_decision = 0;
   consume_line_end(s, lexer);
   mark_end(s, lexer);
+  // A marker-line `+` takes its block from the very next line, at column 0,
+  // and that line is no attribute line (C2-B-059 P5).
+  if (marker_line &&
+      (lexer->eof(lexer) || at_line_end(lexer) || lexer->lookahead == ' ' ||
+       lexer->lookahead == '\t' || lexer->lookahead == '{')) {
+    s->plus_scan_spent = true;
+    return false;
+  }
   uint16_t indent = s->indent;
   uint8_t level = s->block_quote_level;
   uint16_t state = s->state;
@@ -10537,7 +10606,7 @@ static bool emit_plus_line(Scanner *s, TSLexer *lexer,
                      next_column == attachment_col && next_char != '>'));
     empty = sibling_item;
   }
-  if (sibling_item && find_block(s, BLOCK_QUOTE)) {
+  if (sibling_item && (find_block(s, BLOCK_QUOTE) || marker_line)) {
     s->plus_scan_spent = true;
     return false;
   }
@@ -10619,6 +10688,8 @@ static bool parse_attached_quote_prefix(Scanner *s, TSLexer *lexer,
 // Scan a quoted marker while its list or footnote owner is still open.
 static bool scan_quoted_plus_owner(Scanner *s, TSLexer *lexer,
                                    const bool *valid_symbols) {
+  // A `+` behind a quote mark is text in 0.2 (C2-B-059 P1).
+  if (CARVE2_PLUS_ATTACHMENT) return false;
   bool nested_description_prefix = false;
   bool nested_item_prefix = false;
   if (line_column(s, lexer) != 0) {
@@ -10703,7 +10774,7 @@ static bool scan_quoted_plus_owner(Scanner *s, TSLexer *lexer,
   if (valid_symbols[PLUS_OWNER_CHECK] ||
       valid_symbols[QUOTED_PLUS_OWNER_CHECK]) {
     bool checked = scan_plus_owner_check(s, lexer);
-    if (!checked || s->plus_decision >= 2) {
+    if (!checked || s->plus_decision == 2 || s->plus_decision == 3) {
       s->block_quote_level = old_level;
       s->plus_decision = 0;
       return false;
@@ -10757,8 +10828,21 @@ static bool parse_plus_line(Scanner *s, TSLexer *lexer,
       !find_list(s) && line_column(s, lexer) > 0) {
     return false;
   }
-  if (s->plus_decision >= 2) return false;
-  s->plus_decision = 0;
+  if (s->plus_decision == 2 || s->plus_decision == 3) return false;
+  // A standalone `+` that no paragraph end armed is text: refuse it before
+  // the lexer moves, so the line's other readings still run (C2-B-059 P3).
+  if (!valid_symbols[TABLE_CONTINUATION_ROW]) {
+    uint32_t column = line_column(s, lexer);
+    bool on_marker_line = s->marker_end_col != 0 && column == s->marker_end_col;
+    if (!on_marker_line &&
+        (column != 0 || !plus_attach_host(s) ||
+         (s->plus_decision != PLUS_ARMED && s->plus_decision != 1 &&
+          !plus_under_item_block(s)))) {
+      return false;
+    }
+  }
+  // `emit_plus_line` reads an accepted or armed decision and clears it.
+  if (s->plus_decision != PLUS_ARMED && s->plus_decision != 1) s->plus_decision = 0;
   // Read before anything moves: `get_column` rewinds to the line start, which
   // resets the marked token end. A continuation row is not gated on the column -
   // it is a table row, and the table's own rule places it.
@@ -12426,7 +12510,8 @@ static bool scan_fenced_comment_at_paragraph_end(Scanner *s, TSLexer *lexer) {
 static bool scan_continuation_marker_at_paragraph_end(Scanner *s,
                                                       TSLexer *lexer,
                                                       uint8_t markers) {
-  if (lexer->lookahead != '+') {
+  // 0.2 ends a paragraph at a `+` only through `close_paragraph` (C2-B-059).
+  if (CARVE2_PLUS_ATTACHMENT || lexer->lookahead != '+') {
     return false;
   }
   if (find_list(s) == NULL && find_block(s, BLOCK_QUOTE) == NULL &&
@@ -13455,7 +13540,35 @@ static bool line_block_stanza_ends(Scanner *s, TSLexer *lexer) {
 
 static bool close_paragraph_lazy_line(Scanner *s, TSLexer *lexer);
 
+/// A standalone `+` line whose next line starts a block at column 0 (C2-B-059
+/// P5). A marker of the host's own list is refused too: this grammar cannot
+/// open the nested list that line would start. Consumes the `+` line.
+static bool plus_line_attaches(Scanner *s, TSLexer *lexer) {
+  advance(s, lexer);
+  while (lexer->lookahead == ' ' || lexer->lookahead == '\t') advance(s, lexer);
+  if (lexer->eof(lexer) || !at_line_end(lexer)) return false;
+  consume_line_end(s, lexer);
+  if (lexer->eof(lexer) || at_line_end(lexer) || lexer->lookahead == ' ' ||
+      lexer->lookahead == '\t') {
+    return false;
+  }
+  Block *host = peek_block(s);
+  if (!is_list(host->type)) return true;
+  TokenType marker = scan_list_marker_token(s, lexer);
+  return !(marker != IGNORED && marker != LIST_MARKER_DESCRIPTION &&
+           marker_line_has_content(s, lexer) &&
+           list_marker_to_block(marker) == host->type);
+}
+
 static bool close_paragraph(Scanner *s, TSLexer *lexer) {
+  // A `+` directly under an item's or quote's paragraph ends it when its
+  // block attaches (C2-B-059 P3); refused, it is a lazy line.
+  if (lexer->lookahead == '+' && line_column(s, lexer) == 0 &&
+      !(s->state & STATE_LIST_CONTINUATION) && plus_attach_host(s)) {
+    if (!plus_line_attaches(s, lexer)) return false;
+    s->plus_decision = PLUS_ARMED;
+    return true;
+  }
   // Workaround for not including the following blankline when closing a
   // paragraph inside a block.
   Block *top = peek_block(s);
@@ -13726,28 +13839,10 @@ static bool close_paragraph_after_quote(Scanner *s, TSLexer *lexer,
         return false;
       }
     }
-    // A `+` line is text (C2-B-059), so short of the note it is a lazy line.
-    if (column < margin && !attached_lazy_line && lead == '+' &&
-        !CARVE2_PLUS_ATTACHMENT) {
-      return false;
-    }
+    // A footnote body is no `+` host (C2-B-059 P3), so short of the note a
+    // `+` line is a lazy line.
     if (column < margin && !attached_lazy_line && lead == '+') {
-      {
-        advance(s, lexer);
-        while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
-          advance(s, lexer);
-        }
-        if (lexer->eof(lexer)) {
-          note->flags |= BLOCK_FLAG_FOOTNOTE_DANGLING_PLUS;
-        } else if (at_line_end(lexer)) {
-          consume_line_end(s, lexer);
-          if (plus_follower(s, lexer, column, 0, NULL, NULL, NULL, NULL,
-                            NULL) != PLUS_ATTACHES) {
-            note->flags |= BLOCK_FLAG_FOOTNOTE_DANGLING_PLUS;
-          }
-        }
-      }
-      return true;
+      return false;
     }
   }
 

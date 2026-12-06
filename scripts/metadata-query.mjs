@@ -31,3 +31,11 @@ const bare = captures('injections', '---\nkey: value\n---\n');
 assert.match(bare, /injection\.content/);
 assert.doesNotMatch(bare, /injection\.language/);
 console.log('Later YAML, TOML and JSON frontmatter keep injection, highlight and fold captures.');
+
+// The `+` that attaches a block to an item or quote is painted (C2-B-059);
+// a refused one stays paragraph text.
+for (const [source, start] of [['- a\n+\ntext\n', '(1, 0)'], ['> a\n+\ntext\n', '(1, 0)'], ['- +\ntext\n', '(0, 2)']]) {
+  assert.ok(captures('highlights', source).includes(`punctuation.special, start: ${start}`), source);
+}
+assert.doesNotMatch(captures('highlights', '- a\n\n+\ntext\n'), /punctuation\.special, start: \(2, 0\)/);
+console.log('The attaching `+` is highlighted; a refused one is not.');
