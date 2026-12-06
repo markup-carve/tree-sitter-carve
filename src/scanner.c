@@ -10346,7 +10346,14 @@ static bool scan_plus_owner_check(Scanner *s, TSLexer *lexer) {
           lexer->lookahead != ' ' && lexer->lookahead != '\t' &&
           lexer->lookahead != '{';
     }
-    if (takes) {
+    if (takes && lexer->lookahead == '%') {
+      // `%%` without a third `%` is a comment-only line (C2-B-244).
+      advance(s, lexer);
+      if (lexer->lookahead == '%') {
+        advance(s, lexer);
+        takes = lexer->lookahead == '%';
+      }
+    } else if (takes) {
       TokenType marker = scan_list_marker_token(s, lexer);
       takes = !(marker != IGNORED && marker != LIST_MARKER_DESCRIPTION &&
                 marker_line_has_content(s, lexer) &&

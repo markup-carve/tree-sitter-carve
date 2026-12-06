@@ -588,3 +588,20 @@ c
         (paragraph)
         (list_continuation_marker)
         (paragraph)))))
+
+===============================================================================
+C2-B-244: marker-line plus before a comment-only line is item text
+===============================================================================
+- +
+%% c
+text
+
+-------------------------------------------------------------------------------
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph
+          (comment_line))))))
