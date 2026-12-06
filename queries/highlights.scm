@@ -149,6 +149,9 @@
   (list_marker_upper_roman_paren)
 ] @markup.list
 
+; A `+` that attaches the next block to a list item or quote (C2-B-059).
+(list_continuation_marker) @punctuation.special
+
 (list_marker_task
   (unchecked)) @markup.list.unchecked
 
