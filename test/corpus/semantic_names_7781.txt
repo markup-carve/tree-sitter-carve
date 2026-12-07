@@ -1,0 +1,25 @@
+================================================================================
+7781: colon names are generic extensions, attribute keys are spans
+================================================================================
+
+:abbr[x] :time[x] :kbd[x] :samp[x] :var[x] :cite[x] :dfn[x]
+[x]{abbr} [x]{time} [x]{kbd} [x]{samp} [x]{var} [x]{cite} [x]{dfn}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline (extension_marker_begin) (content))
+    (extension_inline (extension_marker_begin) (content))
+    (extension_inline (extension_marker_begin) (content))
+    (extension_inline (extension_marker_begin) (content))
+    (extension_inline (extension_marker_begin) (content))
+    (extension_inline (extension_marker_begin) (content))
+    (extension_inline (extension_marker_begin) (content))
+    (span (content) (inline_attribute (args (boolean_attribute (key)))))
+    (span (content) (inline_attribute (args (boolean_attribute (key)))))
+    (span (content) (inline_attribute (args (boolean_attribute (key)))))
+    (span (content) (inline_attribute (args (boolean_attribute (key)))))
+    (span (content) (inline_attribute (args (boolean_attribute (key)))))
+    (span (content) (inline_attribute (args (boolean_attribute (key)))))
+    (span (content) (inline_attribute (args (boolean_attribute (key)))))))
