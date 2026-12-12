@@ -38,4 +38,18 @@ for (const run of ['==>', '===>', '-->', '>=', '<==>']) {
 for (const source of ['{=a >=}', '{-a -->-}']) {
   assert.equal(parser.parse(source).rootNode.hasError, false, `braced closer: ${source}`);
 }
-console.log(`0.2.1 operator runs: ${(arrows.length + comparisons.length + textRuns.length) * 2 + 7} assertions passed`);
+const formatted = [
+  ['*a -->*', ['-->']], ['{*a -->*}', ['-->']],
+  ['{+a -->+}', ['-->']], ['{=a -->x=}', ['-->']],
+  ['{-a -->-}', ['-->']], ['{=a >=}', []],
+  ['a -->+ b', ['-->']], ['a <=+ b', ['<=']],
+];
+for (const [source, expected] of formatted) {
+  const tree = parser.parse(source);
+  assert.equal(tree.rootNode.hasError, false, source);
+  const captured = highlights.captures(tree.rootNode)
+    .filter(c => c.name === 'string.special' && ['operator_run', 'braced_operator_run'].includes(c.node.type))
+    .map(c => c.node.text);
+  assert.deepEqual(captured, expected, source);
+}
+console.log(`0.2.1 operator runs: ${(arrows.length + comparisons.length + textRuns.length) * 2 + 7 + formatted.length * 2} assertions passed`);

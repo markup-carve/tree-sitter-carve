@@ -94,7 +94,7 @@ function inlineElement($, options) {
         // the token right behind a closer is the internal lexer's.
         $._after_bare_closer,
         $._smart_punctuation,
-        ...(options.braced ? [] : [$.operator_run]),
+        ...(options.braced ? [$.braced_operator_run] : [$.operator_run]),
         $.backslash_escape,
         $.hard_line_break,
         // An EMPTY braced pair is literal text, and it has to be recognized
@@ -2495,7 +2495,7 @@ module.exports = grammar({
     _braced_span_content: ($) =>
       repeat1(
         choice(
-          $._braced_inline_element,
+          $._inline_element,
           $._newline_inline,
           $._whitespace1,
           $._table_continuation_seam,
@@ -2714,7 +2714,7 @@ module.exports = grammar({
       seq(
         field("begin_marker", $.superscript_begin),
         $._superscript_mark_begin,
-        field("content", alias($._braced_inline, $.content)),
+        field("content", alias($._inline, $.content)),
         field("end_marker", $.superscript_end),
       ),
     // Braced-only (spec PR 259): a bare `^` is literal text.
@@ -2724,7 +2724,7 @@ module.exports = grammar({
       seq(
         field("begin_marker", $.subscript_begin),
         $._subscript_mark_begin,
-        field("content", alias($._braced_inline, $.content)),
+        field("content", alias($._inline, $.content)),
         field("end_marker", $.subscript_end),
       ),
     // Braced-only (spec PR 259): a bare `,` is literal text.
@@ -2742,7 +2742,7 @@ module.exports = grammar({
       seq(
         field("begin_marker", $.insert_begin),
         $._insert_mark_begin,
-        field("content", alias($._braced_inline, $.content)),
+        field("content", alias($._inline, $.content)),
         field("end_marker", $.insert_end),
       ),
     insert_begin: (_) => "{+",
@@ -3821,6 +3821,7 @@ module.exports = grammar({
     // The scanner reads it left to right, so it knows the character BEFORE each
     // delimiter - the half of the word-boundary rule a token regex cannot say.
     $._literal_run,
+    $.braced_operator_run,
     // The `*` of a bold-italic opener, external so the scanner can decline it
     // where no span can follow. See `parse_bold_italic_star`.
     $._bold_italic_star,

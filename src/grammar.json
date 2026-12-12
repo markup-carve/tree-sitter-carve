@@ -8464,7 +8464,7 @@
         "members": [
           {
             "type": "SYMBOL",
-            "name": "_braced_inline_element"
+            "name": "_inline_element"
           },
           {
             "type": "SYMBOL",
@@ -8946,6 +8946,10 @@
               {
                 "type": "SYMBOL",
                 "name": "_smart_punctuation"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "braced_operator_run"
               },
               {
                 "type": "SYMBOL",
@@ -10539,7 +10543,7 @@
             "type": "ALIAS",
             "content": {
               "type": "SYMBOL",
-              "name": "_braced_inline"
+              "name": "_inline"
             },
             "named": true,
             "value": "content"
@@ -10581,7 +10585,7 @@
             "type": "ALIAS",
             "content": {
               "type": "SYMBOL",
-              "name": "_braced_inline"
+              "name": "_inline"
             },
             "named": true,
             "value": "content"
@@ -10674,7 +10678,7 @@
             "type": "ALIAS",
             "content": {
               "type": "SYMBOL",
-              "name": "_braced_inline"
+              "name": "_inline"
             },
             "named": true,
             "value": "content"
@@ -14647,6 +14651,10 @@
     {
       "type": "SYMBOL",
       "name": "_literal_run"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "braced_operator_run"
     },
     {
       "type": "SYMBOL",

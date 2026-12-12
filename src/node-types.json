@@ -868,6 +868,10 @@
           "named": true
         },
         {
+          "type": "braced_operator_run",
+          "named": true
+        },
+        {
           "type": "callout_list",
           "named": true
         },
@@ -5096,6 +5100,10 @@
   },
   {
     "type": "bold_italic_end",
+    "named": true
+  },
+  {
+    "type": "braced_operator_run",
     "named": true
   },
   {
