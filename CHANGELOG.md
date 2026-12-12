@@ -12,8 +12,11 @@ The parser and highlight query read the final Carve 0.2.1 operator syntax.
 
 ### Fixes
 
-- Whole operator runs prevent partial arrows and comparison signs inside short, long or compound text operators. The query highlights only the twelve exact arrows and three exact comparison signs (C2-I-115, C2-I-117, markup-carve/carve#8096, #8098).
+- Whole operator runs prevent partial arrows and comparison signs inside short, long or compound text operators. The query highlights only the twelve exact arrows and three exact comparison signs (C2-I-115, C2-I-117, markup-carve/carve#8096, #8098, #825, #827).
 - The scanner leaves `==>` and `===>` whole, so their first equals sign cannot be lost to a literal fallback (markup-carve/carve#8109).
+- Glued fence metadata stays inside its code block without an error node (#820).
+- Deeply nested lists parse in the WASM build after the tree-sitter CLI upgrade (#821).
+- A column-zero `+` can attach a following block to a list item or quote under the Carve 0.2 rule (#822).
 
 ### Improvements
 
