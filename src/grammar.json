@@ -3912,6 +3912,10 @@
               },
               {
                 "type": "SYMBOL",
+                "name": "operator_run"
+              },
+              {
+                "type": "SYMBOL",
                 "name": "backslash_escape"
               },
               {
@@ -5338,6 +5342,10 @@
               {
                 "type": "SYMBOL",
                 "name": "_smart_punctuation"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "operator_run"
               },
               {
                 "type": "SYMBOL",
@@ -8459,6 +8467,10 @@
               },
               {
                 "type": "SYMBOL",
+                "name": "operator_run"
+              },
+              {
+                "type": "SYMBOL",
                 "name": "backslash_escape"
               },
               {
@@ -8893,6 +8905,10 @@
               {
                 "type": "SYMBOL",
                 "name": "_smart_punctuation"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "operator_run"
               },
               {
                 "type": "SYMBOL",
@@ -9343,6 +9359,17 @@
           "name": "en_dash"
         }
       ]
+    },
+    "operator_run": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 10,
+        "content": {
+          "type": "PATTERN",
+          "value": "(?:<[-=<>!]+|[-=]+>|[!<>=][!<>=-]+|>[!<>=-]+)"
+        }
+      }
     },
     "quotation_marks": {
       "type": "TOKEN",

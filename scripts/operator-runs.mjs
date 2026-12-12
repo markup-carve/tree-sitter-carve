@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import Parser from 'tree-sitter';
+
+const require = createRequire(import.meta.url);
+const language = require('../bindings/node');
+const parser = new Parser();
+parser.setLanguage(language);
+const highlights = new Parser.Query(language,
+  readFileSync(new URL('../queries/highlights.scm', import.meta.url), 'utf8')
+    .replace(/\(#offset![^)]*\)/g, ''));
+const arrows = ['-->', '<--', '<-->', '==>', '<==', '<==>', '--->', '<---', '<--->', '===>', '<===', '<===>'];
+const comparisons = ['!=', '<=', '>='];
+const textRuns = ['->', '<-', '=>', '<->', '<=>', '---->', '<====', '!==', '>>=', '<<=', '>=>', '<=<', '=>='];
+
+for (const [run, smart] of [
+  ...arrows.map(run => [run, true]),
+  ...comparisons.map(run => [run, true]),
+  ...textRuns.map(run => [run, false]),
+]) {
+  const source = `a ${run} b`;
+  const tree = parser.parse(source);
+  assert.equal(tree.rootNode.hasError, false, source);
+  const runs = tree.rootNode.descendantsOfType('operator_run');
+  assert.deepEqual(runs.map(node => node.text), [run], `whole run: ${run}`);
+  const captured = highlights.captures(tree.rootNode)
+    .filter(c => c.name === 'string.special' && c.node.type === 'operator_run')
+    .map(c => c.node.text);
+  assert.deepEqual(captured, smart ? [run] : [], `scope: ${run}`);
+}
+console.log(`0.2.1 operator runs: ${(arrows.length + comparisons.length + textRuns.length) * 2} assertions passed`);

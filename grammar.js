@@ -94,6 +94,7 @@ function inlineElement($, options) {
         // the token right behind a closer is the internal lexer's.
         $._after_bare_closer,
         $._smart_punctuation,
+        $.operator_run,
         $.backslash_escape,
         $.hard_line_break,
         // An EMPTY braced pair is literal text, and it has to be recognized
@@ -2501,6 +2502,11 @@ module.exports = grammar({
 
     _smart_punctuation: ($) =>
       choice($.quotation_marks, $.ellipsis, $.em_dash, $.en_dash),
+    // Keep an operator's maximal run as one node. The highlight query can
+    // then color only the exact C2-I-115 arrows and C2-I-117 signs; a lexer
+    // token for each spelling would split a longer run into a false arrow.
+    operator_run: (_) =>
+      token(prec(10, /(?:<[-=<>!]+|[-=]+>|[!<>=][!<>=-]+|>[!<>=-]+)/)),
     // It would be nice to be able to mark bare " and ', but then we'd have to be smarter
     // so we don't mark the ' in `it's`. Not sure if we can do that in a correct way.
     // Carve has no Djot `{"` / `"}` forms: `{"hi"}` renders the braces as text.

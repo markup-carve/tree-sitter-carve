@@ -1,0 +1,50 @@
+===============================================================================
+C2-I-115 and C2-I-117: exact arrows and comparisons
+===============================================================================
+a --> b <-- c <--> d ==> e <== f <==> g
+h ---> i <--- j <---> k ===> l <=== m <===> n
+a != b <= c >= d
+
+-------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)))
+
+===============================================================================
+C2-I-115 and C2-I-117: short and longer runs stay whole text
+===============================================================================
+a -> b <- c => d <-> e <=> f ----> g <==== h
+a !== b >>= c <<= d >=> e <=< f =>= g
+
+-------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)))

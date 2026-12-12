@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
+The parser and highlight query read the final Carve 0.2.1 operator syntax.
+
+### Fixes
+
+- Whole operator runs prevent partial arrows and comparison signs inside short, long or compound text operators. The query highlights only the twelve exact arrows and three exact comparison signs (C2-I-115, C2-I-117, markup-carve/carve#8096, #8098).
+- The scanner leaves `==>` and `===>` whole, so their first equals sign cannot be lost to a literal fallback (markup-carve/carve#8109).
+
+### Improvements
+
+- Corpus and query tests cover the complete operator set and its text neighbors.
+
+**Full Changelog**: https://github.com/markup-carve/tree-sitter-carve/compare/0.2.0...0.2.1
+
+
 ## [0.2.0] - 2026-12-04
 
 ### Breaking

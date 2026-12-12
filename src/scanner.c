@@ -19435,8 +19435,17 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     advance(s, lexer);
     if (lexer->lookahead != '=') return false;
     mark_end(s, lexer);
+    uint32_t next_col = line_column(s, lexer);
+    // Let the internal lexer take the exact two- or three-equals arrow as
+    // one operator_run. The old literal fallback split its first equals.
+    advance(s, lexer);
+    if (lexer->lookahead == '>') return false;
+    if (lexer->lookahead == '=') {
+      advance(s, lexer);
+      if (lexer->lookahead == '>') return false;
+    }
     s->after_closer_char = '=';
-    s->after_closer_col = line_column(s, lexer);
+    s->after_closer_col = next_col;
     lexer->result_symbol = LITERAL_RUN;
     return true;
   }

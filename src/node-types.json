@@ -411,6 +411,10 @@
           "named": true
         },
         {
+          "type": "operator_run",
+          "named": true
+        },
+        {
           "type": "quotation_marks",
           "named": true
         },
@@ -706,6 +710,10 @@
         },
         {
           "type": "note",
+          "named": true
+        },
+        {
+          "type": "operator_run",
           "named": true
         },
         {
@@ -1008,6 +1016,10 @@
           "named": true
         },
         {
+          "type": "operator_run",
+          "named": true
+        },
+        {
           "type": "paragraph",
           "named": true
         },
@@ -1287,6 +1299,10 @@
         },
         {
           "type": "note",
+          "named": true
+        },
+        {
+          "type": "operator_run",
           "named": true
         },
         {
@@ -2301,6 +2317,10 @@
           "named": true
         },
         {
+          "type": "operator_run",
+          "named": true
+        },
+        {
           "type": "quotation_marks",
           "named": true
         },
@@ -2917,6 +2937,10 @@
         },
         {
           "type": "note",
+          "named": true
+        },
+        {
+          "type": "operator_run",
           "named": true
         },
         {
@@ -3586,6 +3610,10 @@
         },
         {
           "type": "note",
+          "named": true
+        },
+        {
+          "type": "operator_run",
           "named": true
         },
         {
@@ -4421,6 +4449,10 @@
           "named": true
         },
         {
+          "type": "operator_run",
+          "named": true
+        },
+        {
           "type": "quotation_marks",
           "named": true
         },
@@ -4732,6 +4764,10 @@
         },
         {
           "type": "note",
+          "named": true
+        },
+        {
+          "type": "operator_run",
           "named": true
         },
         {
@@ -5320,6 +5356,10 @@
   },
   {
     "type": "math_marker_end",
+    "named": true
+  },
+  {
+    "type": "operator_run",
     "named": true
   },
   {
