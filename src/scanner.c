@@ -19434,18 +19434,16 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       !(valid_symbols[TABLE_HEADER_BEGIN] && find_block(s, TABLE_ROW))) {
     advance(s, lexer);
     if (lexer->lookahead != '=') return false;
-    mark_end(s, lexer);
-    uint32_t next_col = line_column(s, lexer);
-    // Let the internal lexer take the exact two- or three-equals arrow as
-    // one operator_run. The old literal fallback split its first equals.
-    advance(s, lexer);
-    if (lexer->lookahead == '>') return false;
-    if (lexer->lookahead == '=') {
+    do {
       advance(s, lexer);
-      if (lexer->lookahead == '>') return false;
-    }
+    } while (lexer->lookahead == '=');
+    // Let the internal lexer take the whole run when an operator follows.
+    // A pure equals run is one literal token, so the scan stays linear.
+    if (lexer->lookahead == '>' || lexer->lookahead == '<' ||
+        lexer->lookahead == '!') return false;
+    mark_end(s, lexer);
     s->after_closer_char = '=';
-    s->after_closer_col = next_col;
+    s->after_closer_col = line_column(s, lexer);
     lexer->result_symbol = LITERAL_RUN;
     return true;
   }

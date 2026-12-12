@@ -48,3 +48,16 @@ a !== b >>= c <<= d >=> e <=< f =>= g
     (operator_run)
     (operator_run)
     (operator_run)))
+
+===============================================================================
+C2-I-115: extra operator neighbors cannot expose a partial arrow
+===============================================================================
+a -->> b -<-- c ====> d
+
+-------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (operator_run)
+    (operator_run)
+    (operator_run)))

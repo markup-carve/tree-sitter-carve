@@ -2505,8 +2505,7 @@ module.exports = grammar({
     // Keep an operator's maximal run as one node. The highlight query can
     // then color only the exact C2-I-115 arrows and C2-I-117 signs; a lexer
     // token for each spelling would split a longer run into a false arrow.
-    operator_run: (_) =>
-      token(prec(10, /(?:<[-=<>!]+|[-=]+>|[!<>=][!<>=-]+|>[!<>=-]+)/)),
+    operator_run: (_) => token(prec(10, /(?:-+[<>=!][-<>=!]*|[<>=!][-<>=!]+)/)),
     // It would be nice to be able to mark bare " and ', but then we'd have to be smarter
     // so we don't mark the ' in `it's`. Not sure if we can do that in a correct way.
     // Carve has no Djot `{"` / `"}` forms: `{"hi"}` renders the braces as text.
