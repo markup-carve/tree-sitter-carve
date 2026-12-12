@@ -62,3 +62,36 @@ a -->> b -<-- c ====> d ==--> e
     (operator_run)
     (operator_run)
     (operator_run)))
+
+===============================================================================
+C2-I-115 and C2-I-117: glued words leave complete operator runs
+===============================================================================
+a==>b a-->b a>=b a<==>b
+
+-------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)))
+
+===============================================================================
+C2-I-117: braced span closers survive adjacent punctuation
+===============================================================================
+{=a >=} {-a -->-}
+
+-------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (highlighted
+      begin_marker: (highlighted_begin)
+      content: (content)
+      end_marker: (highlighted_end))
+    (delete
+      begin_marker: (delete_begin)
+      content: (content
+        (en_dash))
+      end_marker: (delete_end))))

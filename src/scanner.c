@@ -18420,6 +18420,12 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
   mark_end(s, lexer);
   uint32_t delims = delims_seen;
   uint32_t run_start = s->advances;
+  if (seed_prev != 0 && (lexer->lookahead == '=' || lexer->lookahead == '-' ||
+                         lexer->lookahead == '<' || lexer->lookahead == '>' ||
+                         lexer->lookahead == '!')) {
+    lexer->result_symbol = LITERAL_RUN;
+    return 1;
+  }
   // The last five uppercase letters of the run, to spot a keyword token
   // (`todo`, `note`, `fixme`) that the internal lexer finds inside a word.
   uint64_t upper_tail = 0;
@@ -18427,6 +18433,16 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
   int32_t word_end = -1;
   for (;;) {
     int32_t c = lexer->lookahead;
+    // Keep a following operator run available to the internal lexer even
+    // when it is glued to a word. Otherwise the literal reader takes the
+    // word and the first operator characters before `operator_run` can see
+    // the whole arrow or comparison sign.
+    if ((c == '=' || c == '-' || c == '<' || c == '>' || c == '!') &&
+        s->advances > run_start) {
+      mark_end(s, lexer);
+      lexer->result_symbol = LITERAL_RUN;
+      return 1;
+    }
     if (carve_is_word(c)) {
       upper_tail = c >= 'A' && c <= 'Z' ? (upper_tail << 8 | (uint64_t)c) & 0xffffffffffULL : 0;
       if (upper_tail >= 0x10000 && !keyword) {

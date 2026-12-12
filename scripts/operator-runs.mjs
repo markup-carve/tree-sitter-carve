@@ -29,4 +29,13 @@ for (const [run, smart] of [
     .map(c => c.node.text);
   assert.deepEqual(captured, smart ? [run] : [], `scope: ${run}`);
 }
-console.log(`0.2.1 operator runs: ${(arrows.length + comparisons.length + textRuns.length) * 2} assertions passed`);
+for (const run of ['==>', '===>', '-->', '>=', '<==>']) {
+  const source = `a${run}b`;
+  const tree = parser.parse(source);
+  assert.equal(tree.rootNode.hasError, false, source);
+  assert.deepEqual(tree.rootNode.descendantsOfType('operator_run').map(node => node.text), [run], source);
+}
+for (const source of ['{=a >=}', '{-a -->-}']) {
+  assert.equal(parser.parse(source).rootNode.hasError, false, `braced closer: ${source}`);
+}
+console.log(`0.2.1 operator runs: ${(arrows.length + comparisons.length + textRuns.length) * 2 + 7} assertions passed`);
