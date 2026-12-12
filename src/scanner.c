@@ -19440,7 +19440,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     // Let the internal lexer take the whole run when an operator follows.
     // A pure equals run is one literal token, so the scan stays linear.
     if (lexer->lookahead == '>' || lexer->lookahead == '<' ||
-        lexer->lookahead == '!') return false;
+        lexer->lookahead == '!' || lexer->lookahead == '-') return false;
     mark_end(s, lexer);
     s->after_closer_char = '=';
     s->after_closer_col = line_column(s, lexer);
