@@ -1,0 +1,129 @@
+===============================================================================
+C2-I-115 and C2-I-117: exact arrows and comparisons
+===============================================================================
+a --> b <-- c <--> d ==> e <== f <==> g
+h ---> i <--- j <---> k ===> l <=== m <===> n
+a != b <= c >= d
+
+-------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)))
+
+===============================================================================
+C2-I-115 and C2-I-117: short and longer runs stay whole text
+===============================================================================
+a -> b <- c => d <-> e <=> f ----> g <==== h
+a !== b >>= c <<= d >=> e <=< f =>= g
+
+-------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)))
+
+===============================================================================
+C2-I-115: extra operator neighbors cannot expose a partial arrow
+===============================================================================
+a -->> b -<-- c ====> d ==--> e
+
+-------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)))
+
+===============================================================================
+C2-I-115 and C2-I-117: glued words leave complete operator runs
+===============================================================================
+a==>b a-->b a>=b a<==>b
+
+-------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (operator_run)
+    (operator_run)
+    (operator_run)
+    (operator_run)))
+
+===============================================================================
+C2-I-117: braced span closers survive adjacent punctuation
+===============================================================================
+{=a >=} {-a -->-}
+
+-------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (highlighted
+      begin_marker: (highlighted_begin)
+      content: (content
+        (braced_operator_run))
+      end_marker: (highlighted_end))
+    (delete
+      begin_marker: (delete_begin)
+      content: (content
+        (braced_operator_run))
+      end_marker: (delete_end))))
+
+===============================================================================
+C2-I-115 and C2-I-117: braced spans retain exact arrows and comparisons
+===============================================================================
+{=a ==> b=} {-a ===> b-}
+{=a != b=} {-a != b-}
+
+-------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (highlighted
+      begin_marker: (highlighted_begin)
+      content: (content
+        (braced_operator_run))
+      end_marker: (highlighted_end))
+    (delete
+      begin_marker: (delete_begin)
+      content: (content
+        (braced_operator_run))
+      end_marker: (delete_end))
+    (highlighted
+      begin_marker: (highlighted_begin)
+      content: (content
+        (braced_operator_run))
+      end_marker: (highlighted_end))
+    (delete
+      begin_marker: (delete_begin)
+      content: (content
+        (braced_operator_run))
+      end_marker: (delete_end))))

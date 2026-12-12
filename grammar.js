@@ -94,6 +94,7 @@ function inlineElement($, options) {
         // the token right behind a closer is the internal lexer's.
         $._after_bare_closer,
         $._smart_punctuation,
+        ...(options.braced ? [$.braced_operator_run] : [$.operator_run]),
         $.backslash_escape,
         $.hard_line_break,
         // An EMPTY braced pair is literal text, and it has to be recognized
@@ -2435,6 +2436,23 @@ module.exports = grammar({
         ),
       ),
 
+    // A maximal operator token cannot consume a braced span's closing mark.
+    // Keep that token on ordinary inline text and let the existing scanner
+    // split runs at the closer inside these spans.
+    _braced_inline: ($) =>
+      prec.left(
+        repeat1(
+          choice(
+            $._braced_inline_element,
+            $._newline_inline,
+            $._whitespace1,
+            $._table_continuation_seam,
+            alias($._verbatim_comment_line, $.comment_line),
+            $._erased_line,
+          ),
+        ),
+      ),
+
     // A comment or one-line definition between two lines of a paragraph is
     // erased and supplies no boundary (PART 0 CARVE-P0-011), so the paragraph
     // holds it. The scanner announces it with its own line end and reads the
@@ -2487,6 +2505,8 @@ module.exports = grammar({
 
     _inline_element: ($) => inlineElement($, {}),
 
+    _braced_inline_element: ($) => inlineElement($, { braced: true }),
+
     _note_inline_element: ($) => inlineElement($, { notes: false }),
 
     // A note's content: ordinary inline, minus what a note may not contain.
@@ -2501,6 +2521,10 @@ module.exports = grammar({
 
     _smart_punctuation: ($) =>
       choice($.quotation_marks, $.ellipsis, $.em_dash, $.en_dash),
+    // Keep an operator's maximal run as one node. The highlight query can
+    // then color only the exact C2-I-115 arrows and C2-I-117 signs; a lexer
+    // token for each spelling would split a longer run into a false arrow.
+    operator_run: (_) => token(prec(10, /(?:-+[<>=!][-<>=!]*|[<>=!][-<>=!]+)/)),
     // It would be nice to be able to mark bare " and ', but then we'd have to be smarter
     // so we don't mark the ' in `it's`. Not sure if we can do that in a correct way.
     // Carve has no Djot `{"` / `"}` forms: `{"hi"}` renders the braces as text.
@@ -2710,7 +2734,7 @@ module.exports = grammar({
       seq(
         field("begin_marker", $.highlighted_begin),
         choice($._highlighted_qualified_mark_begin, $._highlighted_mark_begin),
-        field("content", alias($._inline, $.content)),
+        field("content", alias($._braced_inline, $.content)),
         field("end_marker", $.highlighted_end),
       ),
     highlighted_begin: (_) => "{=",
@@ -2726,7 +2750,7 @@ module.exports = grammar({
       seq(
         field("begin_marker", $.delete_begin),
         $._delete_mark_begin,
-        field("content", alias($._inline, $.content)),
+        field("content", alias($._braced_inline, $.content)),
         field("end_marker", $.delete_end),
       ),
     delete_begin: (_) => "{-",
@@ -3797,6 +3821,7 @@ module.exports = grammar({
     // The scanner reads it left to right, so it knows the character BEFORE each
     // delimiter - the half of the word-boundary rule a token regex cannot say.
     $._literal_run,
+    $.braced_operator_run,
     // The `*` of a bold-italic opener, external so the scanner can decline it
     // where no span can follow. See `parse_bold_italic_star`.
     $._bold_italic_star,

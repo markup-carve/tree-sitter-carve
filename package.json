@@ -1,6 +1,6 @@
 {
   "name": "tree-sitter-carve",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/markup-carve/tree-sitter-carve.git"
@@ -14,7 +14,7 @@
   "types": "bindings/node",
   "scripts": {
     "generate": "tree-sitter generate --abi 14",
-    "test": "tree-sitter test && node scripts/metadata-query.mjs && node scripts/parser-size.mjs",
+    "test": "tree-sitter test && node scripts/metadata-query.mjs && node scripts/parser-size.mjs && node scripts/operator-runs.mjs",
     "test:parser-warnings": "node scripts/parser-warnings.mjs",
     "format": "prettier --write grammar.js",
     "check-formatted": "prettier --check grammar.js",

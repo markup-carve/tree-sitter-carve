@@ -251,6 +251,7 @@ typedef enum {
   // text and bare delimiters that open and close nothing, read in one
   // left-to-right pass so each delimiter knows the character before it.
   LITERAL_RUN,
+  BRACED_OPERATOR_RUN,
   // The `*` of a bold-italic opener. See `parse_bold_italic_star`.
   BOLD_ITALIC_STAR,
   // An inline attribute's mark after its `{`. See `parse_attribute_mark_begin`.
@@ -18420,6 +18421,12 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
   mark_end(s, lexer);
   uint32_t delims = delims_seen;
   uint32_t run_start = s->advances;
+  if (seed_prev != 0 && (lexer->lookahead == '=' || lexer->lookahead == '-' ||
+                         lexer->lookahead == '<' || lexer->lookahead == '>' ||
+                         lexer->lookahead == '!')) {
+    lexer->result_symbol = LITERAL_RUN;
+    return 1;
+  }
   // The last five uppercase letters of the run, to spot a keyword token
   // (`todo`, `note`, `fixme`) that the internal lexer finds inside a word.
   uint64_t upper_tail = 0;
@@ -18427,6 +18434,16 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
   int32_t word_end = -1;
   for (;;) {
     int32_t c = lexer->lookahead;
+    // Keep a following operator run available to the internal lexer even
+    // when it is glued to a word. Otherwise the literal reader takes the
+    // word and the first operator characters before `operator_run` can see
+    // the whole arrow or comparison sign.
+    if ((c == '=' || c == '-' || c == '<' || c == '>' || c == '!') &&
+        s->advances > run_start) {
+      mark_end(s, lexer);
+      lexer->result_symbol = LITERAL_RUN;
+      return 1;
+    }
     if (carve_is_word(c)) {
       upper_tail = c >= 'A' && c <= 'Z' ? (upper_tail << 8 | (uint64_t)c) & 0xffffffffffULL : 0;
       if (upper_tail >= 0x10000 && !keyword) {
@@ -18533,6 +18550,53 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
     return -1;
   }
   lexer->result_symbol = LITERAL_RUN;
+  return 1;
+}
+
+static bool is_operator_character(int32_t c) {
+  return c == '-' || c == '<' || c == '>' || c == '=' || c == '!';
+}
+
+static bool parse_span_end(Scanner *s, TSLexer *lexer, InlineType element,
+                           TokenType token);
+
+// Inside a braced highlight or delete, keep its `=}` or `-}` closer out of
+// a neighboring operator run. The internal lexer cannot see the open span.
+static int scan_braced_operator_run(Scanner *s, TSLexer *lexer,
+                                    const bool *valid_symbols, uint32_t prefix) {
+  if (!valid_symbols[BRACED_OPERATOR_RUN] || valid_symbols[ERROR]) return 0;
+  Inline *open = peek_inline(s);
+  if (!open || !(open->flags & INLINE_BRACED)) return 0;
+  int32_t closer = open->type == HIGHLIGHTED ? '=' : open->type == DELETE ? '-' : 0;
+  if (!closer) return 0;
+  uint32_t length = prefix;
+  bool has_sign = false;
+  if (length == 0 && lexer->lookahead == closer) {
+    TokenType end = open->type == HIGHLIGHTED ? HIGHLIGHTED_END : DELETE_END;
+    if (valid_symbols[end] && parse_span_end(s, lexer, open->type, end)) return 1;
+    mark_end(s, lexer);
+    length = 1;
+  }
+  while (is_operator_character(lexer->lookahead)) {
+    int32_t current = lexer->lookahead;
+    if (current == closer && length > 0) {
+      Scanner before_closer = *s;
+      advance(s, lexer);
+      if (lexer->lookahead == '}') {
+        if (!has_sign) return -1;
+        *s = before_closer;
+        lexer->result_symbol = BRACED_OPERATOR_RUN;
+        return 1;
+      }
+    } else {
+      advance(s, lexer);
+    }
+    if (current == '<' || current == '>' || current == '!') has_sign = true;
+    mark_end(s, lexer);
+    length++;
+  }
+  if (length < 2 || !has_sign) return length ? -1 : 0;
+  lexer->result_symbol = BRACED_OPERATOR_RUN;
   return 1;
 }
 
@@ -19433,7 +19497,25 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       !zero_width_mark_pending(valid_symbols) &&
       !(valid_symbols[TABLE_HEADER_BEGIN] && find_block(s, TABLE_ROW))) {
     advance(s, lexer);
-    if (lexer->lookahead != '=') return false;
+    uint32_t run = 1;
+    if (lexer->lookahead != '=') {
+      if (is_operator_character(lexer->lookahead)) {
+        int operator_read = scan_braced_operator_run(s, lexer, valid_symbols, run);
+        if (operator_read != 0) return operator_read > 0;
+      }
+      return false;
+    }
+    do {
+      advance(s, lexer);
+      run++;
+    } while (lexer->lookahead == '=');
+    // Let the internal lexer take the whole run when an operator follows.
+    // A pure equals run is one literal token, so the scan stays linear.
+    if (is_operator_character(lexer->lookahead)) {
+      int operator_read = scan_braced_operator_run(s, lexer, valid_symbols, run);
+      if (operator_read != 0) return operator_read > 0;
+      return false;
+    }
     mark_end(s, lexer);
     s->after_closer_char = '=';
     s->after_closer_col = line_column(s, lexer);
@@ -20087,6 +20169,12 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
           mark_end(s, lexer);
         }
       }
+      if (lexer->lookahead == '<' || lexer->lookahead == '>' ||
+          lexer->lookahead == '=' || lexer->lookahead == '!') {
+        int operator_read = scan_braced_operator_run(s, lexer, valid_symbols, run);
+        if (operator_read != 0) return operator_read > 0;
+        return false;
+      }
       if (lexer->lookahead == '}') {
         uint8_t available = (uint8_t)(run - 1);
         if (available == 0) {
@@ -20174,6 +20262,27 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
 
   if (valid_symbols[ATTRIBUTED_SPAN_MARK_BEGIN] && !valid_symbols[ERROR]) {
     return parse_attributed_span_mark_begin(s, lexer, valid_symbols);
+  }
+
+  if ((lexer->lookahead == ' ' || lexer->lookahead == '\t') &&
+      valid_symbols[BRACED_OPERATOR_RUN] && valid_symbols[LITERAL_RUN]) {
+    Inline *top = peek_inline(s);
+    if (top && (top->flags & INLINE_BRACED) &&
+        (top->type == HIGHLIGHTED || top->type == DELETE)) {
+      do {
+        advance(s, lexer);
+      } while (lexer->lookahead == ' ' || lexer->lookahead == '\t');
+      if (lexer->lookahead == '!') {
+        mark_end(s, lexer);
+        lexer->result_symbol = LITERAL_RUN;
+        return true;
+      }
+      return false;
+    }
+  }
+  if (lexer->lookahead != '!') {
+    int operator_read = scan_braced_operator_run(s, lexer, valid_symbols, 0);
+    if (operator_read != 0) return operator_read > 0;
   }
 
   // text and bare delimiters that open and close nothing. It reads
@@ -21237,6 +21346,10 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   // ordinary text - no ERROR, and the wrong tree.
   if (parse_span(s, lexer, valid_symbols, INLINE_NOTE)) {
     return true;
+  }
+  if (lexer->lookahead == '!') {
+    int operator_read = scan_braced_operator_run(s, lexer, valid_symbols, 0);
+    if (operator_read != 0) return operator_read > 0;
   }
 
   // Scan ordered list markers outside because the parsing may conflict with
