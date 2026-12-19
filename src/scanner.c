@@ -1126,7 +1126,7 @@ static bool scan_valid_inline_attribute(Scanner *s, TSLexer *lexer);
 static bool scan_inline_attribute_body(Scanner *s, TSLexer *lexer);
 static bool opener_attribute_run_ends_line(Scanner *s, TSLexer *lexer,
                                            bool brace_read, bool *table);
-static bool label_slot_ends_opener(Scanner *s, TSLexer *lexer);
+static bool label_slot_ends_opener(Scanner *s, TSLexer *lexer, bool *table);
 static bool snippet_use_ahead(TSLexer *lexer, bool *alone);
 static bool is_bare_delim_kind(int32_t c, InlineType *kind);
 static bool kind_open_in_scope(Scanner *s, InlineType type);
@@ -2716,7 +2716,7 @@ static bool label_slot_closes_the_line(Scanner *s, TSLexer *lexer) {
 }
 
 static bool colon_fence_label_slot_closes_the_line(Scanner *s, TSLexer *lexer) {
-  return label_slot_ends_opener(s, lexer);
+  return label_slot_ends_opener(s, lexer, NULL);
 }
 
 /// The metadata slot between two tokens on a colon-fence opener. Returns
@@ -2888,8 +2888,13 @@ static bool colon_fence_tail_opens_block(Scanner *s, TSLexer *lexer, bool bare,
   if (tabbed) {
     return false;
   }
+  // A closed label opens the div; what follows it is further words
+  // (C2-B-119, C2-B-122).
   if (c == '[') {
-    return spaced && colon_fence_label_slot_closes_the_line(s, lexer);
+    if (!spaced) return false;
+    size_t after_close = SIZE_MAX;
+    label_slot_closes_the_line_at(s, lexer, &after_close);
+    return after_close != SIZE_MAX;
   }
   // The local hard-break block, `::: \` (grammar.ebnf
   // `local_hard_break_block_open = colon_fence:open, space, backslash`). It
@@ -3444,8 +3449,17 @@ static bool code_fence_closer_tail_is_blank(Scanner *s, TSLexer *lexer) {
 // Must be called with the lexer positioned right after the ticks, before
 // `mark_end` is committed for the begin token.
 static bool code_fence_info_is_modeled_kind(Scanner *s, TSLexer *lexer,
-                                           uint8_t *delimited_kind) {
+                                           uint8_t *delimited_kind,
+                                           bool *opener_table) {
   if (delimited_kind) *delimited_kind = 0;
+  // Only a csv or tsv fence asks whether its own run holds `table` (C2-B-255).
+#define OPENER_TABLE_RUN()                                                     \
+  do {                                                                         \
+    if (opener_table && delimited_kind && *delimited_kind &&                   \
+        lexer->lookahead == '{') {                                             \
+      return opener_attribute_run_ends_line(s, lexer, false, opener_table);   \
+    }                                                                          \
+  } while (0)
   // The `[space]` slot between the fence run and the info string.
   bool lead_tabbed = false;
   uint16_t lead_spaces = consume_ws_run(s, lexer, &lead_tabbed);
@@ -3517,6 +3531,7 @@ static bool code_fence_info_is_modeled_kind(Scanner *s, TSLexer *lexer,
     had_token = true;
     bool is_raw =
         word_len == 3 && word[0] == 'r' && word[1] == 'a' && word[2] == 'w';
+    OPENER_TABLE_RUN();
     bool after_word_tabbed = false;
     uint16_t after_word_spaces = consume_ws_run(s, lexer, &after_word_tabbed);
     if (at_line_end(lexer) || lexer->eof(lexer)) {
@@ -3526,6 +3541,7 @@ static bool code_fence_info_is_modeled_kind(Scanner *s, TSLexer *lexer,
       return false;
     }
     saw_ws = after_word_spaces > 0;
+    if (saw_ws) OPENER_TABLE_RUN();
     // The carve raw-block form `raw FORMAT` (`raw_block_info` in the grammar):
     // exactly one more single-word format follows the `raw` marker. (A `raw`
     // language with a quoted header is not modeled as a code block here -- it
@@ -3565,6 +3581,7 @@ static bool code_fence_info_is_modeled_kind(Scanner *s, TSLexer *lexer,
     }
     advance(s, lexer);
     had_token = true;
+    OPENER_TABLE_RUN();
     bool after_header_tabbed = false;
     uint16_t after_header_spaces = consume_ws_run(s, lexer, &after_header_tabbed);
     if (at_line_end(lexer) || lexer->eof(lexer)) {
@@ -3574,6 +3591,7 @@ static bool code_fence_info_is_modeled_kind(Scanner *s, TSLexer *lexer,
       return false;
     }
     saw_ws = after_header_spaces > 0;
+    if (saw_ws) OPENER_TABLE_RUN();
   }
 
   // Optional bracketed [label].
@@ -3581,11 +3599,15 @@ static bool code_fence_info_is_modeled_kind(Scanner *s, TSLexer *lexer,
     if (had_token && !saw_ws) {
       return false; // glued to a preceding token
     }
+    if (opener_table && delimited_kind && *delimited_kind) {
+      return label_slot_ends_opener(s, lexer, opener_table);
+    }
     return label_slot_closes_the_line(s, lexer);
   }
 
   // Anything else (e.g. `key="x"`, a bare second word) is not a fence.
   return false;
+#undef OPENER_TABLE_RUN
 }
 
 static bool fence_info_has_backtick(Scanner *s, TSLexer *lexer);
@@ -3593,7 +3615,7 @@ static bool fence_info_has_backtick(Scanner *s, TSLexer *lexer);
 static bool code_fence_info_is_modeled(Scanner *s, TSLexer *lexer) {
   if (fence_info_has_backtick(s, lexer)) return false;
   // In 0.2 invalid metadata is reported, but it does not refuse the fence.
-  code_fence_info_is_modeled_kind(s, lexer, NULL);
+  code_fence_info_is_modeled_kind(s, lexer, NULL, NULL);
   return true;
 }
 
@@ -3815,23 +3837,8 @@ static bool fence_info_has_backtick_kind(Scanner *s, TSLexer *lexer,
   }
   if (!found && delimited_kind) {
     bracket_probe_rewind(&probe, 0);
-    code_fence_info_is_modeled_kind(s, &probe.lexer, delimited_kind);
-    // A `table` key in the opener's own run marks the fence too (C2-B-255).
-    if (*delimited_kind && opener_table) {
-      bracket_probe_rewind(&probe, 0);
-      bool quoted = false, bracketed = false;
-      while (!at_line_end(&probe.lexer) && !probe.lexer.eof(&probe.lexer)) {
-        int32_t c = probe.lexer.lookahead;
-        if (c == '"' && !bracketed) quoted = !quoted;
-        else if (c == '[' && !quoted) bracketed = true;
-        else if (c == ']' && !quoted) bracketed = false;
-        else if (c == '{' && !quoted && !bracketed) {
-          opener_attribute_run_ends_line(s, &probe.lexer, false, opener_table);
-          break;
-        }
-        probe.lexer.advance(&probe.lexer, false);
-      }
-    }
+    code_fence_info_is_modeled_kind(s, &probe.lexer, delimited_kind,
+                                    opener_table);
   }
   array_delete(&probe.characters);
   return found;
@@ -3849,14 +3856,14 @@ static void bracket_probe_rewind(BracketProbe *probe, uint32_t position) {
 
 /// A label that ends the opener, alone or before its attribute run, glued or
 /// behind spaces (C2-B-254). Reads the line.
-static bool label_slot_ends_opener(Scanner *s, TSLexer *lexer) {
+static bool label_slot_ends_opener(Scanner *s, TSLexer *lexer, bool *table) {
   BracketProbe probe = bracket_probe_new(s, lexer);
   size_t after_close = SIZE_MAX;
   bool ends = label_slot_closes_the_line_at(s, &probe.lexer, &after_close);
   if (!ends && after_close != SIZE_MAX && after_close < probe.characters.size) {
     bracket_probe_rewind(&probe, (uint32_t)after_close);
     while (probe.lexer.lookahead == ' ') probe.lexer.advance(&probe.lexer, false);
-    ends = opener_attribute_run_ends_line(s, &probe.lexer, false, NULL);
+    ends = opener_attribute_run_ends_line(s, &probe.lexer, false, table);
   }
   array_delete(&probe.characters);
   return ends;
@@ -19006,8 +19013,8 @@ static bool opener_attribute_run_ends_line(Scanner *s, TSLexer *lexer,
   bool ok = brace_read ? scan_inline_attribute_body(s, lexer) && s->attribute_items > 0
                        : lexer->lookahead == '{';
   while (ok && lexer->lookahead == '{') {
-    uint8_t before = s->attribute_items;
-    ok = scan_valid_inline_attribute(s, lexer) && s->attribute_items > before;
+    s->attribute_items = 0;
+    ok = scan_valid_inline_attribute(s, lexer) && s->attribute_items > 0;
   }
   while (ok && (lexer->lookahead == ' ' || lexer->lookahead == '\t')) {
     advance(s, lexer);

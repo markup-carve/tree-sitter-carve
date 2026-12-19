@@ -246,6 +246,23 @@ function openerAttributes($) {
   );
 }
 
+// A first part that opens the div may be followed by further words, kept as
+// invalid metadata (C2-B-122).
+function openerTail($) {
+  return optional(
+    choice(
+      seq(
+        optional($._padding_spaces),
+        field("attributes", $.opener_attributes),
+      ),
+      field(
+        "invalid_metadata",
+        alias($._container_invalid_metadata, $.invalid_metadata),
+      ),
+    ),
+  );
+}
+
 function attributeArgs($) {
   return optional(alias($._attribute_args, $.args));
 }
@@ -1545,25 +1562,13 @@ module.exports = grammar({
             ),
             // Bare [label] with no type word (a typeless tab member) follows
             // the fence's separator space.
-            seq(field("label", $.code_block_label), openerAttributes($)),
-            // Further words after a bare title keep the div (C2-B-122).
+            seq(field("label", $.code_block_label), openerTail($)),
             seq(
               field("title", $.div_title),
               optional(
                 seq($._padding_spaces, field("label", $.code_block_label)),
               ),
-              optional(
-                choice(
-                  seq(
-                    optional($._padding_spaces),
-                    field("attributes", $.opener_attributes),
-                  ),
-                  field(
-                    "invalid_metadata",
-                    alias($._container_invalid_metadata, $.invalid_metadata),
-                  ),
-                ),
-              ),
+              openerTail($),
             ),
             // C2-B-254: the attribute run may stand in place of the first part.
             field("attributes", $.opener_attributes),
