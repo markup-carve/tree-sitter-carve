@@ -1647,6 +1647,12 @@ module.exports = grammar({
       ),
     div_title: ($) =>
       choice(
+        // A malformed second title must not supply closers to the first.
+        seq(
+          alias($._repeated_title_begin, '"'),
+          optional(alias(token.immediate(/[^"\r\n]+/), $.content)),
+          '"',
+        ),
         seq('"', optional(alias($._title_inline_single_line, $.content)), '"'),
         seq("'", optional(alias($._inline_single_line, $.content)), "'"),
       ),
@@ -1690,6 +1696,13 @@ module.exports = grammar({
           ),
         ),
         seq(field("header", $.code_block_header), $._after_code_title),
+        seq(
+          field(
+            "invalid_metadata",
+            alias($._opener_label_prefix, $.invalid_metadata),
+          ),
+          $._code_block_opener_end,
+        ),
         seq(field("label", $.code_block_label), $._after_code_label),
       ),
     _code_block_label_rest: ($) =>
@@ -3905,6 +3918,7 @@ module.exports = grammar({
     $._empty_list_continuation_marker,
     $._after_label_invalid,
     $._after_title_invalid,
+    $._repeated_title_begin,
     $._label_start_comment,
     $._term_comment,
     $._table_quote_continuation,

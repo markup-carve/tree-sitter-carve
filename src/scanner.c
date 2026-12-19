@@ -273,6 +273,7 @@ typedef enum {
   EMPTY_LIST_CONTINUATION_MARKER,
   AFTER_LABEL_INVALID,
   AFTER_TITLE_INVALID,
+  REPEATED_TITLE_BEGIN,
   LABEL_START_COMMENT,
   TERM_COMMENT,
   TABLE_QUOTE_CONTINUATION,
@@ -2723,8 +2724,16 @@ static bool colon_fence_metadata_tail_is_modeled(Scanner *s, TSLexer *lexer,
     if (lexer->lookahead != '"') {
       return false;
     }
-    // The grammar checks the next slot after consuming this title.
-    return true;
+    advance(s, lexer);
+    // Keep the named container's whole-tail recovery for invalid padding.
+    // A second quote starts further words, whether glued or spaced.
+    if (lexer->lookahead == '"') return true;
+    if (lexer->lookahead == '{') {
+      return opener_attribute_run_ends_line(s, lexer, false, NULL);
+    }
+    slot = colon_fence_metadata_slot(s, lexer);
+    if (slot != MODELED_SLOT_OK) return slot == MODELED_SLOT_END;
+    if (lexer->lookahead == '"') return true;
   }
   if (lexer->lookahead == '{') {
     return opener_attribute_run_ends_line(s, lexer, false, NULL);
@@ -18985,6 +18994,22 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
       }
       return false;  // unreachable: the marker scan proved the box
     }
+  }
+  // Bound inline recovery at the first closing quote. Otherwise marks
+  // inside a second title can pair with marks in the first one.
+  if (valid_symbols[REPEATED_TITLE_BEGIN] && !valid_symbols[ERROR] &&
+      lexer->lookahead == '"') {
+    advance(s, lexer);
+    mark_end(s, lexer);
+    while (!at_line_end(lexer) && !lexer->eof(lexer) && lexer->lookahead != '"') {
+      advance(s, lexer);
+    }
+    if (lexer->lookahead != '"') return false;
+    advance(s, lexer);
+    while (lexer->lookahead == ' ') advance(s, lexer);
+    if (lexer->lookahead != '"') return false;
+    lexer->result_symbol = REPEATED_TITLE_BEGIN;
+    return true;
   }
   // C2-B-122: a title leaves one label slot. After a label only the
   // attribute run can still start. Never reopen an earlier slot.

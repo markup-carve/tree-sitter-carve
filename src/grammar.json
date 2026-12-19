@@ -5405,6 +5405,44 @@
           "type": "SEQ",
           "members": [
             {
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_repeated_title_begin"
+              },
+              "named": false,
+              "value": "\""
+            },
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "IMMEDIATE_TOKEN",
+                    "content": {
+                      "type": "PATTERN",
+                      "value": "[^\"\\r\\n]+"
+                    }
+                  },
+                  "named": true,
+                  "value": "content"
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
+            },
+            {
+              "type": "STRING",
+              "value": "\""
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
               "type": "STRING",
               "value": "\""
             },
@@ -6085,6 +6123,28 @@
             {
               "type": "SYMBOL",
               "name": "_after_code_title"
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "invalid_metadata",
+              "content": {
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_opener_label_prefix"
+                },
+                "named": true,
+                "value": "invalid_metadata"
+              }
+            },
+            {
+              "type": "SYMBOL",
+              "name": "_code_block_opener_end"
             }
           ]
         },
@@ -15156,6 +15216,10 @@
     {
       "type": "SYMBOL",
       "name": "_after_title_invalid"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_repeated_title_begin"
     },
     {
       "type": "SYMBOL",
