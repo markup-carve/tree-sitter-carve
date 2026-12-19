@@ -2734,6 +2734,7 @@ static bool colon_fence_metadata_tail_is_modeled(Scanner *s, TSLexer *lexer,
     slot = colon_fence_metadata_slot(s, lexer);
     if (slot != MODELED_SLOT_OK) return slot == MODELED_SLOT_END;
     if (lexer->lookahead == '"') return true;
+    if (lexer->lookahead == '[') return label_slot_ends_opener(s, lexer, NULL);
   }
   if (lexer->lookahead == '{') {
     return opener_attribute_run_ends_line(s, lexer, false, NULL);
@@ -18999,8 +19000,10 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
   // inside a second title can pair with marks in the first one.
   if (valid_symbols[REPEATED_TITLE_BEGIN] && !valid_symbols[ERROR] &&
       lexer->lookahead == '"') {
-    advance(s, lexer);
+    // A zero-width decision lets both grammar paths shift the same quote
+    // before lexing the title with their own content rules.
     mark_end(s, lexer);
+    advance(s, lexer);
     while (!at_line_end(lexer) && !lexer->eof(lexer) && lexer->lookahead != '"') {
       advance(s, lexer);
     }

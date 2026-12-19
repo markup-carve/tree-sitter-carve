@@ -475,6 +475,7 @@ module.exports = grammar({
   extras: (_) => ["\r"],
 
   conflicts: ($) => [
+    [$._literal_title_open, $._inline_title_open],
     [$.frontmatter, $._nonparagraph_block],
     [$._nonparagraph_block, $.div],
     // After a quoted fence's `_block_close`, a `>` is either the closer's own
@@ -1633,11 +1634,42 @@ module.exports = grammar({
     // An admonition title is INLINE: `::: note "Install *now* via `npm`"`
     // renders the strong and the code span in the title paragraph.
     _div_title_rest: ($) =>
-      seq(
-        field("title", $.div_title),
-        choice(
-          seq($._padding_spaces, $._div_label_rest),
-          openerTail($, $._after_title_invalid),
+      choice(
+        seq(
+          field("title", $.div_title),
+          choice(
+            seq($._padding_spaces, $._div_label_rest),
+            openerTail($, $._after_title_invalid),
+          ),
+        ),
+        // A repeated title must leave a suffix. Prefer the normal inline
+        // reading, with a bounded text alternative if marks cross the quote.
+        seq(
+          field("title", alias($._repeated_title, $.div_title)),
+          field(
+            "invalid_metadata",
+            alias($._after_title_invalid, $.invalid_metadata),
+          ),
+        ),
+      ),
+    _literal_title_open: ($) => $._repeated_title_begin,
+    _inline_title_open: ($) => $._repeated_title_begin,
+    _repeated_title: ($) =>
+      choice(
+        prec.dynamic(
+          1,
+          seq(
+            $._inline_title_open,
+            '"',
+            optional(alias($._title_inline_single_line, $.content)),
+            '"',
+          ),
+        ),
+        seq(
+          $._literal_title_open,
+          '"',
+          optional(alias(token.immediate(/[^"\r\n]+/), $.content)),
+          '"',
         ),
       ),
     _div_label_rest: ($) =>
@@ -1647,12 +1679,6 @@ module.exports = grammar({
       ),
     div_title: ($) =>
       choice(
-        // A malformed second title must not supply closers to the first.
-        seq(
-          alias($._repeated_title_begin, '"'),
-          optional(alias(token.immediate(/[^"\r\n]+/), $.content)),
-          '"',
-        ),
         seq('"', optional(alias($._title_inline_single_line, $.content)), '"'),
         seq("'", optional(alias($._inline_single_line, $.content)), "'"),
       ),
@@ -1701,7 +1727,7 @@ module.exports = grammar({
             "invalid_metadata",
             alias($._opener_label_prefix, $.invalid_metadata),
           ),
-          $._code_block_opener_end,
+          choice($._newline, $._eof_or_newline),
         ),
         seq(field("label", $.code_block_label), $._after_code_label),
       ),
