@@ -339,6 +339,13 @@
     "}"
   ] @punctuation.bracket)
 
+; The attribute run that ends a fence or div opener (C2-B-254).
+(opener_attributes
+  [
+    "{"
+    "}"
+  ] @punctuation.bracket)
+
 ; A `.foo` in an attribute block, and the colon fence's TYPE WORD. The second
 ; used to be spelled `class_name` too, which is what the attribute's rule is
 ; called - `admonition_type` is the construct the fence actually opens

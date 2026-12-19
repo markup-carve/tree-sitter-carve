@@ -237,6 +237,32 @@ function snippetUse($, open) {
   );
 }
 
+// C2-B-254: an opener may end with a run of glued attribute blocks, glued to
+// the part before it or behind spaces. The scanner emits the begin token only
+// where that run ends the line, so a misplaced brace stays invalid metadata.
+function openerAttributes($) {
+  return optional(
+    seq(optional($._padding_spaces), field("attributes", $.opener_attributes)),
+  );
+}
+
+// A first part that opens the div may be followed by further words, kept as
+// invalid metadata (C2-B-122).
+function openerTail($) {
+  return optional(
+    choice(
+      seq(
+        optional($._padding_spaces),
+        field("attributes", $.opener_attributes),
+      ),
+      field(
+        "invalid_metadata",
+        alias($._container_invalid_metadata, $.invalid_metadata),
+      ),
+    ),
+  );
+}
+
 function attributeArgs($) {
   return optional(alias($._attribute_args, $.args));
 }
@@ -1504,6 +1530,7 @@ module.exports = grammar({
                   alias($._container_invalid_metadata, $.invalid_metadata),
                 ),
               ),
+              openerAttributes($),
             ),
             // ADMONITION, with an optional quoted custom title and an optional
             // bracketed [label] (a grouping id; PART 9 §12).
@@ -1529,18 +1556,22 @@ module.exports = grammar({
                   optional(
                     seq($._padding_spaces, field("label", $.code_block_label)),
                   ),
+                  openerAttributes($),
                 ),
               ),
             ),
             // Bare [label] with no type word (a typeless tab member) follows
             // the fence's separator space.
-            seq(field("label", $.code_block_label)),
+            seq(field("label", $.code_block_label), openerAttributes($)),
             seq(
               field("title", $.div_title),
               optional(
                 seq($._padding_spaces, field("label", $.code_block_label)),
               ),
+              openerTail($),
             ),
+            // C2-B-254: the attribute run may stand in place of the first part.
+            field("attributes", $.opener_attributes),
             field(
               "invalid_metadata",
               alias(
@@ -1699,6 +1730,7 @@ module.exports = grammar({
             alias($._container_invalid_metadata, $.invalid_metadata),
           ),
         ),
+        openerAttributes($),
         optional(choice($._padding_spaces, $._opener_trailing_tabs)),
         choice($._newline, $._eof_or_newline),
       ),
@@ -2304,6 +2336,15 @@ module.exports = grammar({
         // them (corpus 114-adjacent-attribute-blocks-on-one-line-merge).
         repeat(seq("{", field("args", attributeArgs($)), "}")),
         choice($._newline, $._eof_or_newline),
+      ),
+    // The attribute run at the end of a fence or div opener (C2-B-254); it
+    // merges behind the attribute lines above the block (C2-B-255).
+    opener_attributes: ($) =>
+      seq(
+        alias($._opener_attribute_begin, "{"),
+        field("args", attributeArgs($)),
+        "}",
+        repeat(seq("{", field("args", attributeArgs($)), "}")),
       ),
     class: ($) => seq(".", alias($.class_name, "class")),
     // `id_attribute = '#', explicit_identifier` (resources/grammar.ebnf), so a
@@ -3937,5 +3978,7 @@ module.exports = grammar({
     $._snippet_use_begin,
     $._leaf_extension_begin,
     $._span_attribute_mark_begin,
+    // The `{` of an attribute run that ends a fence or div opener (C2-B-254).
+    $._opener_attribute_begin,
   ],
 });

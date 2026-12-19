@@ -507,6 +507,16 @@
     "type": "code_block",
     "named": true,
     "fields": {
+      "attributes": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "opener_attributes",
+            "named": true
+          }
+        ]
+      },
       "code": {
         "multiple": false,
         "required": false,
@@ -1452,6 +1462,16 @@
     "type": "div",
     "named": true,
     "fields": {
+      "attributes": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "opener_attributes",
+            "named": true
+          }
+        ]
+      },
       "block_quote_fence_marker": {
         "multiple": false,
         "required": false,
@@ -3466,6 +3486,22 @@
     "fields": {}
   },
   {
+    "type": "opener_attributes",
+    "named": true,
+    "fields": {
+      "args": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "args",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "paragraph",
     "named": true,
     "fields": {
@@ -4197,6 +4233,16 @@
     "type": "table",
     "named": true,
     "fields": {
+      "attributes": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "opener_attributes",
+            "named": true
+          }
+        ]
+      },
       "code": {
         "multiple": false,
         "required": false,
