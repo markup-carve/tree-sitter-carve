@@ -248,7 +248,7 @@ function openerAttributes($) {
 
 // A first part that opens the div may be followed by further words, kept as
 // invalid metadata (C2-B-122).
-function openerTail($, invalid = $._container_invalid_metadata) {
+function openerTail($, invalid) {
   return optional(
     choice(
       seq(
@@ -525,6 +525,7 @@ module.exports = grammar({
     [$.span, $._note_symbol_fallback],
   ],
 
+  inline: ($) => [$._div_title_rest, $._div_label_rest],
   rules: {
     document: ($) =>
       seq(
@@ -1548,17 +1549,9 @@ module.exports = grammar({
                   "invalid_metadata",
                   alias(token.immediate(/\[[^\r\n]*/), $.invalid_metadata),
                 ),
-                seq(
-                  optional(seq($._padding_spaces, field("title", $.div_title))),
-                  choice(
-                    seq(
-                      $._padding_spaces,
-                      field("label", $.code_block_label),
-                      openerTail($, $._after_label_invalid),
-                    ),
-                    openerAttributes($),
-                  ),
-                ),
+                seq($._padding_spaces, $._div_title_rest),
+                seq($._padding_spaces, $._div_label_rest),
+                openerAttributes($),
               ),
             ),
             // An unclosed first label is further words (C2-B-119).
@@ -1568,21 +1561,8 @@ module.exports = grammar({
             ),
             // Bare [label] with no type word (a typeless tab member) follows
             // the fence's separator space.
-            seq(
-              field("label", $.code_block_label),
-              openerTail($, $._after_label_invalid),
-            ),
-            seq(
-              field("title", $.div_title),
-              choice(
-                seq(
-                  $._padding_spaces,
-                  field("label", $.code_block_label),
-                  openerTail($, $._after_label_invalid),
-                ),
-                openerTail($, $._after_title_invalid),
-              ),
-            ),
+            $._div_label_rest,
+            $._div_title_rest,
             // C2-B-254: the attribute run may stand in place of the first part.
             field("attributes", $.opener_attributes),
             field(
@@ -1652,6 +1632,19 @@ module.exports = grammar({
     class_name: ($) => $._explicit_identifier,
     // An admonition title is INLINE: `::: note "Install *now* via `npm`"`
     // renders the strong and the code span in the title paragraph.
+    _div_title_rest: ($) =>
+      seq(
+        field("title", $.div_title),
+        choice(
+          seq($._padding_spaces, $._div_label_rest),
+          openerTail($, $._after_title_invalid),
+        ),
+      ),
+    _div_label_rest: ($) =>
+      seq(
+        field("label", $.code_block_label),
+        openerTail($, $._after_label_invalid),
+      ),
     div_title: ($) =>
       choice(
         seq('"', optional(alias($._title_inline_single_line, $.content)), '"'),
@@ -1692,11 +1685,11 @@ module.exports = grammar({
               // still no tab.
               $._padding_spaces,
               field("header", $.code_block_header),
-              $._code_block_label_rest,
+              $._after_code_title,
             ),
           ),
         ),
-        seq(field("header", $.code_block_header), $._code_block_label_rest),
+        seq(field("header", $.code_block_header), $._after_code_title),
         seq(field("label", $.code_block_label), $._after_code_label),
       ),
     _code_block_label_rest: ($) =>
@@ -1706,6 +1699,19 @@ module.exports = grammar({
           $._padding_spaces,
           field("label", $.code_block_label),
           $._after_code_label,
+        ),
+      ),
+    _after_code_title: ($) =>
+      choice(
+        seq(
+          $._padding_spaces,
+          field("label", $.code_block_label),
+          $._after_code_label,
+        ),
+        seq(
+          openerTail($, $._after_title_invalid),
+          optional(choice($._padding_spaces, $._opener_trailing_tabs)),
+          choice($._newline, $._eof_or_newline),
         ),
       ),
     _after_code_label: ($) =>

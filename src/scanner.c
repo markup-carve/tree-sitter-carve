@@ -2723,14 +2723,8 @@ static bool colon_fence_metadata_tail_is_modeled(Scanner *s, TSLexer *lexer,
     if (lexer->lookahead != '"') {
       return false;
     }
-    advance(s, lexer);
-    if (lexer->lookahead == '{') {
-      return opener_attribute_run_ends_line(s, lexer, false, NULL);
-    }
-    slot = colon_fence_metadata_slot(s, lexer);
-    if (slot != MODELED_SLOT_OK) {
-      return slot == MODELED_SLOT_END;
-    }
+    // The grammar checks the next slot after consuming this title.
+    return true;
   }
   if (lexer->lookahead == '{') {
     return opener_attribute_run_ends_line(s, lexer, false, NULL);
@@ -19006,7 +19000,6 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
         opener_attribute_run_ends_line(s, lexer, false, NULL)) return false;
     if (tail == AFTER_TITLE_INVALID && spaces && !tabbed &&
         lexer->lookahead == '[' && label_slot_ends_opener(s, lexer, NULL)) return false;
-    if (tail == AFTER_TITLE_INVALID && lexer->lookahead == '"') return false;
     scan_to_line_end(s, lexer);
     mark_end(s, lexer);
     lexer->result_symbol = tail;
