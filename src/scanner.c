@@ -271,7 +271,8 @@ typedef enum {
   // as the tokens above it.
   TRAILING_COMMENT,
   EMPTY_LIST_CONTINUATION_MARKER,
-  LABEL_MARK_BEGIN,
+  AFTER_LABEL_INVALID,
+  AFTER_TITLE_INVALID,
   LABEL_START_COMMENT,
   TERM_COMMENT,
   TABLE_QUOTE_CONTINUATION,
@@ -2641,82 +2642,19 @@ static bool colon_fence_tail_is_only_trailing_whitespace(Scanner *s,
   return at_line_end(lexer) || lexer->eof(lexer);
 }
 
-// Read label lookahead into a line buffer so an unclosed comment can be
-// reconsidered as literal text without rewinding the lexer.
-static bool label_slot_closes_the_line_at(Scanner *s, TSLexer *lexer,
-                                          size_t *after_close) {
-  size_t size = 0, capacity = 64;
-  char *line = ts_malloc(capacity);
-  if (!line) return false;
+// C2-B-117: neither escapes nor nested marks hide a closing bracket.
+static bool scan_opener_label(Scanner *s, TSLexer *lexer) {
   while (!at_line_end(lexer) && !lexer->eof(lexer)) {
-    if (size == capacity) {
-      capacity *= 2;
-      char *grown = ts_realloc(line, capacity);
-      if (!grown) { ts_free(line); return false; }
-      line = grown;
-    }
-    line[size++] = lexer->lookahead < 128 ? (char)lexer->lookahead : 'x';
+    bool close = lexer->lookahead == ']';
     advance(s, lexer);
+    if (close) return true;
   }
-  size_t *percent_close = ts_malloc((size + 1) * sizeof(size_t));
-  size_t *hash_close = ts_malloc((size + 1) * sizeof(size_t));
-  if (!percent_close || !hash_close) {
-    ts_free(line); ts_free(percent_close); ts_free(hash_close); return false;
-  }
-  percent_close[size] = hash_close[size] = size;
-  for (size_t i = size; i-- > 0;) {
-    percent_close[i] = i + 1 < size && line[i] == '%' && line[i + 1] == '}'
-                          ? i : percent_close[i + 1];
-    hash_close[i] = i + 1 < size && line[i] == '#' && line[i + 1] == '}'
-                          ? i : hash_close[i + 1];
-  }
-  unsigned depth = 1;
-  bool accepted = false;
-  for (size_t i = 1; i < size;) {
-    char c = line[i];
-    if (c == '\\') { i += i + 1 < size ? 2 : 1; continue; }
-    if (c == '{' && i + 1 < size &&
-        (line[i + 1] == '%' || line[i + 1] == '#')) {
-      size_t end = line[i + 1] == '%' ? percent_close[i + 2]
-                                     : hash_close[i + 2];
-      if (end < size) { i = end + 2; continue; }
-    }
-    if (c == '`') {
-      size_t width = 0;
-      while (i + width < size && line[i + width] == '`') ++width;
-      i += width;
-      bool closed = false;
-      while (i < size) {
-        if (line[i] != '`') { ++i; continue; }
-        size_t run = 0;
-        while (i + run < size && line[i + run] == '`') ++run;
-        i += run;
-        if (run == width) { closed = true; break; }
-      }
-      if (!closed) break;
-      continue;
-    }
-    if (c == '[') ++depth;
-    if (c == ']' && --depth == 0) {
-      accepted = true;
-      if (after_close) *after_close = i + 1;
-      for (++i; i < size; ++i) {
-        if (line[i] != ' ' && line[i] != '\t') { accepted = false; break; }
-      }
-      break;
-    }
-    ++i;
-  }
-  ts_free(line); ts_free(percent_close); ts_free(hash_close);
-  return accepted;
+  return false;
 }
 
 static bool label_slot_closes_the_line(Scanner *s, TSLexer *lexer) {
-  return label_slot_closes_the_line_at(s, lexer, NULL);
-}
-
-static bool colon_fence_label_slot_closes_the_line(Scanner *s, TSLexer *lexer) {
-  return label_slot_ends_opener(s, lexer, NULL);
+  return scan_opener_label(s, lexer) &&
+         colon_fence_tail_is_only_trailing_whitespace(s, lexer);
 }
 
 /// The metadata slot between two tokens on a colon-fence opener. Returns
@@ -2797,10 +2735,9 @@ static bool colon_fence_metadata_tail_is_modeled(Scanner *s, TSLexer *lexer,
   if (lexer->lookahead == '{') {
     return opener_attribute_run_ends_line(s, lexer, false, NULL);
   }
-  // Optional `[label]`, and nothing after it. The order is fixed, so a title
-  // AFTER a label (`::: note [L] "T"`) is prose.
+  // A label in the first available slot may precede further words.
   if (lexer->lookahead == '[') {
-    return colon_fence_label_slot_closes_the_line(s, lexer);
+    return scan_opener_label(s, lexer);
   }
   return false;
 }
@@ -2889,7 +2826,7 @@ static bool colon_fence_tail_opens_block(Scanner *s, TSLexer *lexer, bool bare,
     return false;
   }
   if (c == '[') {
-    return spaced && colon_fence_label_slot_closes_the_line(s, lexer);
+    return spaced;
   }
   // The local hard-break block, `::: \` (grammar.ebnf
   // `local_hard_break_block_open = colon_fence:open, space, backslash`). It
@@ -3852,16 +3789,10 @@ static void bracket_probe_rewind(BracketProbe *probe, uint32_t position) {
 /// A label that ends the opener, alone or before its attribute run, glued or
 /// behind spaces (C2-B-254). Reads the line.
 static bool label_slot_ends_opener(Scanner *s, TSLexer *lexer, bool *table) {
-  BracketProbe probe = bracket_probe_new(s, lexer);
-  size_t after_close = SIZE_MAX;
-  bool ends = label_slot_closes_the_line_at(s, &probe.lexer, &after_close);
-  if (!ends && after_close != SIZE_MAX && after_close < probe.characters.size) {
-    bracket_probe_rewind(&probe, (uint32_t)after_close);
-    while (probe.lexer.lookahead == ' ') probe.lexer.advance(&probe.lexer, false);
-    ends = opener_attribute_run_ends_line(s, &probe.lexer, false, table);
-  }
-  array_delete(&probe.characters);
-  return ends;
+  if (!scan_opener_label(s, lexer)) return false;
+  while (lexer->lookahead == ' ') advance(s, lexer);
+  if (lexer->lookahead == '{') return opener_attribute_run_ends_line(s, lexer, false, table);
+  return colon_fence_tail_is_only_trailing_whitespace(s, lexer);
 }
 
 
@@ -19061,6 +18992,26 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
       return false;  // unreachable: the marker scan proved the box
     }
   }
+  // C2-B-122: a title leaves one label slot. After a label only the
+  // attribute run can still start. Never reopen an earlier slot.
+  TSSymbol tail = valid_symbols[AFTER_TITLE_INVALID] ? AFTER_TITLE_INVALID :
+                  valid_symbols[AFTER_LABEL_INVALID] ? AFTER_LABEL_INVALID :
+                  CONTAINER_INVALID_METADATA;
+  if (tail != CONTAINER_INVALID_METADATA && !valid_symbols[ERROR] &&
+      lexer->lookahead != '{' && !at_line_end(lexer) && !lexer->eof(lexer)) {
+    bool tabbed = false;
+    uint16_t spaces = consume_ws_run(s, lexer, &tabbed);
+    if (at_line_end(lexer) || lexer->eof(lexer)) return false;
+    if (!tabbed && lexer->lookahead == '{' &&
+        opener_attribute_run_ends_line(s, lexer, false, NULL)) return false;
+    if (tail == AFTER_TITLE_INVALID && spaces && !tabbed &&
+        lexer->lookahead == '[' && label_slot_ends_opener(s, lexer, NULL)) return false;
+    if (tail == AFTER_TITLE_INVALID && lexer->lookahead == '"') return false;
+    scan_to_line_end(s, lexer);
+    mark_end(s, lexer);
+    lexer->result_symbol = tail;
+    return true;
+  }
   if (valid_symbols[OPENER_ATTRIBUTE_BEGIN] && !valid_symbols[ERROR] &&
       lexer->lookahead == '{') {
     // The token is the brace; the probe reads on to the line end.
@@ -19071,10 +19022,10 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
       return true;
     }
     // Not the opener's run: the whole tail is invalid metadata (C2-B-122).
-    if (!valid_symbols[CONTAINER_INVALID_METADATA]) return false;
+    if (!valid_symbols[tail]) return false;
     scan_to_line_end(s, lexer);
     mark_end(s, lexer);
-    lexer->result_symbol = CONTAINER_INVALID_METADATA;
+    lexer->result_symbol = tail;
     return true;
   }
   if (valid_symbols[INLINE_LINK_URL] && !valid_symbols[ERROR] && scan_inline_link_url(s, lexer)) {
@@ -20241,14 +20192,6 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     }
     return false;
   }
-
-  if (valid_symbols[LABEL_MARK_BEGIN] && !valid_symbols[ERROR]) {
-    mark_end(s, lexer);
-    push_inline_flagged(s, SQUARE_BRACKET_SPAN, 0, INLINE_LABEL);
-    lexer->result_symbol = LABEL_MARK_BEGIN;
-    return true;
-  }
-
 
   Inline *label = peek_inline(s);
   if (valid_symbols[LITERAL_RUN] && !valid_symbols[ERROR] && label &&

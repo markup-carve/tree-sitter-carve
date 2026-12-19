@@ -248,17 +248,14 @@ function openerAttributes($) {
 
 // A first part that opens the div may be followed by further words, kept as
 // invalid metadata (C2-B-122).
-function openerTail($) {
+function openerTail($, invalid = $._container_invalid_metadata) {
   return optional(
     choice(
       seq(
         optional($._padding_spaces),
         field("attributes", $.opener_attributes),
       ),
-      field(
-        "invalid_metadata",
-        alias($._container_invalid_metadata, $.invalid_metadata),
-      ),
+      field("invalid_metadata", alias(invalid, $.invalid_metadata)),
     ),
   );
 }
@@ -1553,22 +1550,38 @@ module.exports = grammar({
                 ),
                 seq(
                   optional(seq($._padding_spaces, field("title", $.div_title))),
-                  optional(
-                    seq($._padding_spaces, field("label", $.code_block_label)),
+                  choice(
+                    seq(
+                      $._padding_spaces,
+                      field("label", $.code_block_label),
+                      openerTail($, $._after_label_invalid),
+                    ),
+                    openerAttributes($),
                   ),
-                  openerAttributes($),
                 ),
               ),
             ),
+            // An unclosed first label is further words (C2-B-119).
+            field(
+              "invalid_metadata",
+              alias($._opener_label_prefix, $.invalid_metadata),
+            ),
             // Bare [label] with no type word (a typeless tab member) follows
             // the fence's separator space.
-            seq(field("label", $.code_block_label), openerAttributes($)),
+            seq(
+              field("label", $.code_block_label),
+              openerTail($, $._after_label_invalid),
+            ),
             seq(
               field("title", $.div_title),
-              optional(
-                seq($._padding_spaces, field("label", $.code_block_label)),
+              choice(
+                seq(
+                  $._padding_spaces,
+                  field("label", $.code_block_label),
+                  openerTail($, $._after_label_invalid),
+                ),
+                openerTail($, $._after_title_invalid),
               ),
-              openerTail($),
             ),
             // C2-B-254: the attribute run may stand in place of the first part.
             field("attributes", $.opener_attributes),
@@ -1684,7 +1697,7 @@ module.exports = grammar({
           ),
         ),
         seq(field("header", $.code_block_header), $._code_block_label_rest),
-        seq(field("label", $.code_block_label), $._code_block_opener_end),
+        seq(field("label", $.code_block_label), $._after_code_label),
       ),
     _code_block_label_rest: ($) =>
       choice(
@@ -1692,8 +1705,14 @@ module.exports = grammar({
         seq(
           $._padding_spaces,
           field("label", $.code_block_label),
-          $._code_block_opener_end,
+          $._after_code_label,
         ),
+      ),
+    _after_code_label: ($) =>
+      seq(
+        openerTail($, $._after_label_invalid),
+        optional(choice($._padding_spaces, $._opener_trailing_tabs)),
+        choice($._newline, $._eof_or_newline),
       ),
     _code_block_opener_end: ($) =>
       seq(
@@ -1806,18 +1825,10 @@ module.exports = grammar({
     // space the spec requires, and a glued form is invalid metadata.
     language: (_) => /[A-Za-z0-9_#+.\/-]+/,
     raw_format: (_) => /[A-Za-z][A-Za-z0-9_-]*/,
-    code_block_label: ($) =>
-      seq(
-        "[",
-        $._label_mark_begin,
-        optional(
-          choice(
-            $._inline_single_line,
-            alias($._label_start_comment, $.trailing_comment),
-          ),
-        ),
-        alias($._square_bracket_span_end, "]"),
-      ),
+    // C2-B-117: opener labels are single-line text up to the first ].
+    _opener_label_prefix: (_) =>
+      seq("[", optional(token.immediate(/[^\]\r\n]+/))),
+    code_block_label: ($) => seq($._opener_label_prefix, "]"),
     // Quoted "header" on a code fence opener (PART 9 §2). A single token so it
     // lexes cleanly right after the immediate inter-token whitespace.
     // Double-quoted only, matching the carve impls' code-fence header (the
@@ -3886,7 +3897,8 @@ module.exports = grammar({
     // src/scanner.c.
     $.trailing_comment,
     $._empty_list_continuation_marker,
-    $._label_mark_begin,
+    $._after_label_invalid,
+    $._after_title_invalid,
     $._label_start_comment,
     $._term_comment,
     $._table_quote_continuation,
