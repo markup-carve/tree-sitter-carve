@@ -1,5 +1,5 @@
 ================================================================================
-CC-020: a brace block after the figure word is ignored
+CC-020: a brace block after the figure word is applied (C2-B-254)
 ================================================================================
 
 ::: figure {#f}
@@ -12,7 +12,9 @@ CC-020: a brace block after the figure word is ignored
   (div
     (div_marker_begin)
     figure_group_marker: (figure_group_marker)
-    invalid_metadata: (invalid_metadata)
+    attributes: (opener_attributes
+      args: (args
+        (identifier)))
     content: (content
       (table
         (table_row

@@ -39,3 +39,13 @@ for (const [source, start] of [['- a\n+\ntext\n', '(1, 0)'], ['> a\n+\ntext\n', 
 }
 assert.doesNotMatch(captures('highlights', '- a\n\n+\ntext\n'), /punctuation\.special, start: \(2, 0\)/);
 console.log('The attaching `+` is highlighted; a refused one is not.');
+
+// The attribute run that ends a fence or div opener is attributes, not an
+// error (C2-B-254); a misplaced one stays invalid metadata.
+for (const source of ['```js {.x}\ncode\n```\n', '::: note {#n}\nbody\n:::\n', '::: figure {#f}\n| x |\n:::\n']) {
+  const paint = captures('highlights', source);
+  assert.match(paint, /punctuation\.bracket, start: \(0, \d+\), end: \(0, \d+\), text: `\{`/, source);
+  assert.doesNotMatch(paint, /capture: \d+ - error/, source);
+}
+assert.match(captures('highlights', '::: note {.x} "T"\nbody\n:::\n'), /error/);
+console.log('Opener attribute runs are highlighted as attributes; misplaced ones as errors.');

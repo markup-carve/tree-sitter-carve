@@ -369,10 +369,11 @@ typedef enum {
   SNIPPET_USE_BEGIN,
   LEAF_EXTENSION_BEGIN,
   SPAN_ATTRIBUTE_MARK_BEGIN,
+  OPENER_ATTRIBUTE_BEGIN,
 } TokenType;
 
 // The size of `valid_symbols`, for the copies that edit one entry.
-#define EXTERNAL_TOKEN_COUNT (SPAN_ATTRIBUTE_MARK_BEGIN + 1)
+#define EXTERNAL_TOKEN_COUNT (OPENER_ATTRIBUTE_BEGIN + 1)
 
 // The different blocks in Carve that we track,
 // in order to match or close them properly.
@@ -1121,6 +1122,9 @@ static uint8_t scan_block_quote_markers(Scanner *s, TSLexer *lexer,
 static TokenType scan_unordered_list_marker_token(Scanner *s, TSLexer *lexer);
 static bool scan_valid_inline_attribute(Scanner *s, TSLexer *lexer);
 static bool scan_inline_attribute_body(Scanner *s, TSLexer *lexer);
+static bool opener_attribute_run_ends_line(Scanner *s, TSLexer *lexer,
+                                           bool brace_read);
+static bool label_slot_ends_opener(Scanner *s, TSLexer *lexer);
 static bool snippet_use_ahead(TSLexer *lexer, bool *alone);
 static bool is_bare_delim_kind(int32_t c, InlineType *kind);
 static bool kind_open_in_scope(Scanner *s, InlineType type);
@@ -2637,7 +2641,8 @@ static bool colon_fence_tail_is_only_trailing_whitespace(Scanner *s,
 
 // Read label lookahead into a line buffer so an unclosed comment can be
 // reconsidered as literal text without rewinding the lexer.
-static bool label_slot_closes_the_line(Scanner *s, TSLexer *lexer) {
+static bool label_slot_closes_the_line_at(Scanner *s, TSLexer *lexer,
+                                          size_t *after_close) {
   size_t size = 0, capacity = 64;
   char *line = ts_malloc(capacity);
   if (!line) return false;
@@ -2692,6 +2697,7 @@ static bool label_slot_closes_the_line(Scanner *s, TSLexer *lexer) {
     if (c == '[') ++depth;
     if (c == ']' && --depth == 0) {
       accepted = true;
+      if (after_close) *after_close = i + 1;
       for (++i; i < size; ++i) {
         if (line[i] != ' ' && line[i] != '\t') { accepted = false; break; }
       }
@@ -2703,8 +2709,12 @@ static bool label_slot_closes_the_line(Scanner *s, TSLexer *lexer) {
   return accepted;
 }
 
+static bool label_slot_closes_the_line(Scanner *s, TSLexer *lexer) {
+  return label_slot_closes_the_line_at(s, lexer, NULL);
+}
+
 static bool colon_fence_label_slot_closes_the_line(Scanner *s, TSLexer *lexer) {
-  return label_slot_closes_the_line(s, lexer);
+  return label_slot_ends_opener(s, lexer);
 }
 
 /// The metadata slot between two tokens on a colon-fence opener. Returns
@@ -2751,8 +2761,14 @@ static bool colon_fence_named_tail_opens(Scanner *s, TSLexer *lexer) {
   return true;
 }
 
-static bool colon_fence_metadata_tail_is_modeled(Scanner *s, TSLexer *lexer) {
+static bool colon_fence_metadata_tail_is_modeled(Scanner *s, TSLexer *lexer,
+                                                 uint16_t spaces_read) {
+  // The caller may have read the separator's spaces already.
+  bool tab_next = lexer->lookahead == '\t';
   ModeledSlot slot = colon_fence_metadata_slot(s, lexer);
+  if (slot == MODELED_SLOT_NO && spaces_read > 0 && !tab_next) {
+    slot = MODELED_SLOT_OK;
+  }
   if (slot != MODELED_SLOT_OK) {
     return slot == MODELED_SLOT_END;
   }
@@ -2768,10 +2784,16 @@ static bool colon_fence_metadata_tail_is_modeled(Scanner *s, TSLexer *lexer) {
       return false;
     }
     advance(s, lexer);
+    if (lexer->lookahead == '{') {
+      return opener_attribute_run_ends_line(s, lexer, false);
+    }
     slot = colon_fence_metadata_slot(s, lexer);
     if (slot != MODELED_SLOT_OK) {
       return slot == MODELED_SLOT_END;
     }
+  }
+  if (lexer->lookahead == '{') {
+    return opener_attribute_run_ends_line(s, lexer, false);
   }
   // Optional `[label]`, and nothing after it. The order is fixed, so a title
   // AFTER a label (`::: note [L] "T"`) is prose.
@@ -3805,6 +3827,21 @@ static void bracket_probe_rewind(BracketProbe *probe, uint32_t position) {
   probe->position = position;
   int32_t character = probe->characters.contents[position].character;
   probe->lexer.lookahead = bracket_probe_cut_at(probe, position) ? 0 : character;
+}
+
+/// A label that ends the opener, alone or before its attribute run, glued or
+/// behind spaces (C2-B-254). Reads the line.
+static bool label_slot_ends_opener(Scanner *s, TSLexer *lexer) {
+  BracketProbe probe = bracket_probe_new(s, lexer);
+  size_t after_close = SIZE_MAX;
+  bool ends = label_slot_closes_the_line_at(s, &probe.lexer, &after_close);
+  if (!ends && after_close != SIZE_MAX && after_close < probe.characters.size) {
+    bracket_probe_rewind(&probe, (uint32_t)after_close);
+    while (probe.lexer.lookahead == ' ') probe.lexer.advance(&probe.lexer, false);
+    ends = opener_attribute_run_ends_line(s, &probe.lexer, false);
+  }
+  array_delete(&probe.characters);
+  return ends;
 }
 
 
@@ -18790,7 +18827,9 @@ static bool parse_figure_group_marker(Scanner *s, TSLexer *lexer) {
     return false;
   }
   mark_end(s, lexer);
+  // A glued brace is left to the opener's attribute slot (C2-B-254).
   bool glued_tail = lexer->lookahead != ' ' && lexer->lookahead != '\t' &&
+                    lexer->lookahead != '{' &&
                     !at_line_end(lexer) && !lexer->eof(lexer);
   if (glued_tail) {
     scan_to_line_end(s, lexer);
@@ -18927,6 +18966,30 @@ static bool scan_right_behind(Scanner *s, TSLexer *lexer, const bool *valid_symb
   return false;
 }
 
+/// Does a run of glued valid attribute blocks start at this `{` and end the
+/// line, trailing spaces and tabs aside (C2-B-254)? With `brace_read` the
+/// first `{` is already behind the lexer. Advances the lexer.
+static bool opener_attribute_run_ends_line(Scanner *s, TSLexer *lexer,
+                                           bool brace_read) {
+  uint8_t items = s->attribute_items;
+  bool saw_id = s->attribute_saw_id;
+  bool saw_table = s->attribute_saw_table;
+  bool block_line = s->attribute_block_line;
+  s->attribute_block_line = false;
+  bool ok = brace_read ? scan_inline_attribute_body(s, lexer)
+                       : lexer->lookahead == '{';
+  while (ok && lexer->lookahead == '{') ok = scan_valid_inline_attribute(s, lexer);
+  while (ok && (lexer->lookahead == ' ' || lexer->lookahead == '\t')) {
+    advance(s, lexer);
+  }
+  ok = ok && (at_line_end(lexer) || lexer->eof(lexer));
+  s->attribute_items = items;
+  s->attribute_saw_id = saw_id;
+  s->attribute_saw_table = saw_table;
+  s->attribute_block_line = block_line;
+  return ok;
+}
+
 bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
                                             const bool *valid_symbols) {
   Scanner *s = (Scanner *)payload;
@@ -18963,6 +19026,22 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
       }
       return false;  // unreachable: the marker scan proved the box
     }
+  }
+  if (valid_symbols[OPENER_ATTRIBUTE_BEGIN] && !valid_symbols[ERROR] &&
+      lexer->lookahead == '{') {
+    // The token is the brace; the probe reads on to the line end.
+    advance(s, lexer);
+    mark_end(s, lexer);
+    if (opener_attribute_run_ends_line(s, lexer, true)) {
+      lexer->result_symbol = OPENER_ATTRIBUTE_BEGIN;
+      return true;
+    }
+    // Not the opener's run: the whole tail is invalid metadata (C2-B-122).
+    if (!valid_symbols[CONTAINER_INVALID_METADATA]) return false;
+    scan_to_line_end(s, lexer);
+    mark_end(s, lexer);
+    lexer->result_symbol = CONTAINER_INVALID_METADATA;
+    return true;
   }
   if (valid_symbols[INLINE_LINK_URL] && !valid_symbols[ERROR] && scan_inline_link_url(s, lexer)) {
     return true;
@@ -19438,9 +19517,24 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         (initial_div_sigil && (lead == '>' || lead == '|' || lead == '\\')))) {
       return false;
     }
-    if (lead == ' ' && fence && fence->type == CODE_BLOCK &&
+    bool code_run_end = lead == ' ' && fence && fence->type == CODE_BLOCK &&
         line_column(s, lexer) == fence->content_col +
-                                      (fence->data & ~CODE_FENCE_TILDE)) {
+                                      (fence->data & ~CODE_FENCE_TILDE);
+    // A closing attribute run is the opener's own slot (C2-B-254), except
+    // behind a raw format or a sigil, or two spaces after a code fence run.
+    // Any other brace tail is invalid metadata, never a title or label.
+    uint16_t spaces_read = 0;
+    bool brace_tail = false;
+    if (!code_run_end && !sigil_tail && !raw_tail &&
+        (lead == '{' || lead == ' ')) {
+      while (lexer->lookahead == ' ') {
+        advance(s, lexer);
+        ++spaces_read;
+      }
+      brace_tail = lexer->lookahead == '{';
+      if (brace_tail && opener_attribute_run_ends_line(s, lexer, false)) return false;
+    }
+    if (code_run_end) {
       BracketProbe probe = bracket_probe_new(s, lexer);
       unsigned spaces = 0;
       while (probe.lexer.lookahead == ' ') {
@@ -19453,7 +19547,8 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       if (!invalid) return false;
     }
     // A sigil div takes no title and no label (C2-B-122).
-    if (!sigil_tail && !raw_tail && colon_fence_metadata_tail_is_modeled(s, lexer)) return false;
+    if (!brace_tail && !sigil_tail && !raw_tail &&
+        colon_fence_metadata_tail_is_modeled(s, lexer, spaces_read)) return false;
     scan_to_line_end(s, lexer);
     mark_end(s, lexer);
     lexer->result_symbol = CONTAINER_INVALID_METADATA;

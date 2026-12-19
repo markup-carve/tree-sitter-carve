@@ -24,6 +24,11 @@ Carve syntax, including:
 - snippet definitions (`{$name}: value`) and snippet uses (`{{ $name }}`)
 - headings, lists, tables, fenced code, links, images, attributes, footnotes,
   captions, and divs
+- an attribute run at the end of a code fence or div opener (`` ```js {.x} ``,
+  `::: note {#n}`), parsed as an `opener_attributes` node in the
+  `attributes` field; `queries/highlights.scm` paints its braces like any
+  other attribute block, so an editor query can match it with
+  `(opener_attributes) @attribute`
 
 ## Scope
 
