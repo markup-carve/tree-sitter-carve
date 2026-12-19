@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import Parser from 'tree-sitter';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -81,4 +81,13 @@ tag('[^f]: note\n', 'definition.constant', 'footnote', 'f');
 tag('A [text][ref].\n', 'reference.class', 'full_reference_link', 'ref');
 tag('A ![alt][img].\n', 'reference.class', 'full_reference_image', 'img');
 tag('A note[^f].\n', 'reference.class', 'footnote_reference', 'f');
+// Neovim compiles #match? as a very-magic Vim regex, where a bare `=` is a
+// quantifier (E866); a literal `=` must be spelled `[=]`, which Rust reads the same.
+for (const name of readdirSync(new URL('../queries/', import.meta.url))) {
+  const text = readFileSync(new URL(`../queries/${name}`, import.meta.url), 'utf8');
+  for (const [, pattern] of text.matchAll(/#match\? @\S+ "((?:[^"\\]|\\.)*)"/g)) {
+    assert.ok(!/=/.test(pattern.replace(/\[[^\]]*\]/g, '')),
+      `${name}: #match? "${pattern}" has a bare = that Neovim reads as a quantifier`);
+  }
+}
 console.log('Editor query captures cover folds, definition bodies, comments, extensions, context and tags.');
