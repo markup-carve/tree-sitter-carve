@@ -14,6 +14,7 @@ The parser reads the Carve 0.2.3 attribute run at the end of a code fence or div
 
 - A bare div title, a fence title or a fence label followed by further words keeps its block with invalid metadata instead of an error node, and a tab after the backtick run is no separator (C2-B-122, #829).
 - A brace glued to the figure word no longer folds into the figure marker (#829).
+- A fence or div label ends at its first closing bracket, so a nested or unbalanced label keeps its block, and a second title or words after a label become invalid metadata instead of an error or a paragraph (C2-B-117, C2-B-119, C2-B-122, #833).
 
 ### Improvements
 
