@@ -2888,13 +2888,8 @@ static bool colon_fence_tail_opens_block(Scanner *s, TSLexer *lexer, bool bare,
   if (tabbed) {
     return false;
   }
-  // A closed label opens the div; what follows it is further words
-  // (C2-B-119, C2-B-122).
   if (c == '[') {
-    if (!spaced) return false;
-    size_t after_close = SIZE_MAX;
-    label_slot_closes_the_line_at(s, lexer, &after_close);
-    return after_close != SIZE_MAX;
+    return spaced && colon_fence_label_slot_closes_the_line(s, lexer);
   }
   // The local hard-break block, `::: \` (grammar.ebnf
   // `local_hard_break_block_open = colon_fence:open, space, backslash`). It

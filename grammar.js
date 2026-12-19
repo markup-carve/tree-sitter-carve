@@ -1562,7 +1562,7 @@ module.exports = grammar({
             ),
             // Bare [label] with no type word (a typeless tab member) follows
             // the fence's separator space.
-            seq(field("label", $.code_block_label), openerTail($)),
+            seq(field("label", $.code_block_label), openerAttributes($)),
             seq(
               field("title", $.div_title),
               optional(

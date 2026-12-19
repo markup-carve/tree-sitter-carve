@@ -5213,44 +5213,26 @@
                       "type": "CHOICE",
                       "members": [
                         {
-                          "type": "CHOICE",
+                          "type": "SEQ",
                           "members": [
                             {
-                              "type": "SEQ",
+                              "type": "CHOICE",
                               "members": [
                                 {
-                                  "type": "CHOICE",
-                                  "members": [
-                                    {
-                                      "type": "SYMBOL",
-                                      "name": "_padding_spaces"
-                                    },
-                                    {
-                                      "type": "BLANK"
-                                    }
-                                  ]
+                                  "type": "SYMBOL",
+                                  "name": "_padding_spaces"
                                 },
                                 {
-                                  "type": "FIELD",
-                                  "name": "attributes",
-                                  "content": {
-                                    "type": "SYMBOL",
-                                    "name": "opener_attributes"
-                                  }
+                                  "type": "BLANK"
                                 }
                               ]
                             },
                             {
                               "type": "FIELD",
-                              "name": "invalid_metadata",
+                              "name": "attributes",
                               "content": {
-                                "type": "ALIAS",
-                                "content": {
-                                  "type": "SYMBOL",
-                                  "name": "_container_invalid_metadata"
-                                },
-                                "named": true,
-                                "value": "invalid_metadata"
+                                "type": "SYMBOL",
+                                "name": "opener_attributes"
                               }
                             }
                           ]

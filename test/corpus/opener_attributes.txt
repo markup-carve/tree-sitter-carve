@@ -654,33 +654,6 @@ para
   (paragraph))
 
 ================================================================================
-C2-B-255: a table key behind a csv label makes a delimited table
-================================================================================
-
-```csv [[x]{.red}] {table}
-a,b
-```
-
---------------------------------------------------------------------------------
-
-(document
-  (table
-    (code_block_marker_begin)
-    (language)
-    (code_block_label
-      (span
-        (content)
-        (inline_attribute
-          (args
-            (class)))))
-    (opener_attributes
-      (args
-        (boolean_attribute
-          (key))))
-    (code)
-    (code_block_marker_end)))
-
-================================================================================
 C2-B-122: a table key after further words is no table
 ================================================================================
 
@@ -697,25 +670,3 @@ a,b
     (invalid_metadata)
     (code)
     (code_block_marker_end)))
-
-================================================================================
-C2-B-119: a bare label followed by further words opens the div
-================================================================================
-
-::: [l]{}
-body
-:::
-
-para
-
---------------------------------------------------------------------------------
-
-(document
-  (div
-    (div_marker_begin)
-    (code_block_label)
-    (invalid_metadata)
-    (content
-      (paragraph))
-    (div_marker_end))
-  (paragraph))
