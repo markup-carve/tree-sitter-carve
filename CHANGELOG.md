@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-19
+
+The parser reads the Carve 0.2.3 attribute run at the end of a code fence or div opener.
+
+### Fixes
+
+- A bare div title, a fence title or a fence label followed by further words keeps its block with invalid metadata instead of an error node, and a tab after the backtick run is no separator (C2-B-122, #829).
+- A brace glued to the figure word no longer folds into the figure marker (#829).
+- A fence or div label ends at its first closing bracket, so a nested or unbalanced label keeps its block, and a second title or words after a label become invalid metadata instead of an error or a paragraph (C2-B-117, C2-B-119, C2-B-122, #833).
+
+### Improvements
+
+- A code fence or div opener may end with an attribute run (`` ```js {.x} ``, `::: note {#n}`), parsed as an `opener_attributes` node and highlighted as attribute punctuation instead of an error. A `table` key on a csv or tsv opener makes a delimited table (C2-B-254, C2-B-255, #829).
+
+**Full Changelog**: https://github.com/markup-carve/tree-sitter-carve/compare/0.2.1...0.2.2
+
 ## [0.2.1] - 2026-12-12
 
 The parser and highlight query read the final Carve 0.2.1 operator syntax.
