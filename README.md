@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/tree-sitter-carve)](https://www.npmjs.com/package/tree-sitter-carve)
 [![crates.io](https://img.shields.io/crates/v/tree-sitter-carve)](https://crates.io/crates/tree-sitter-carve)
 [![PyPI](https://img.shields.io/pypi/v/tree-sitter-carve)](https://pypi.org/project/tree-sitter-carve/)
-[![License](https://img.shields.io/github/license/markup-carve/tree-sitter-carve)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Tree-sitter grammar for [Carve](https://markup-carve.github.io/carve/), a
 lightweight markup language for readable source and structured documents.
