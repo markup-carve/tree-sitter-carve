@@ -44,6 +44,7 @@ const highlights = query('highlights');
 const headings = source => highlights.captures(parser.parse(source).rootNode)
   .filter(c => c.name === 'markup.heading' && c.node.type === 'table_cell').map(c => c.node.text);
 assert.deepEqual(headings('|= Sum |=< a|=|\n|=SUM(A1)| = xyz |\n'), ['= Sum ', '=< a', '=']);
+assert.deepEqual(headings('|a|\n+= text|\n'), []);
 
 has(objects, ':: term\n: body\n', 'block.inner', 'term', 'term\n');
 has(objects, ':: term\n: body\n', 'block.inner', 'definition', 'body\n');

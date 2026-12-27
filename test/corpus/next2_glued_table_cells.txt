@@ -62,3 +62,34 @@ C2-B-171: an equals sign glued to text marks no header cell
       (table_cell
         (operator_run))
       (table_cell))))
+
+====================================================
+C2-B-169: an escaped pipe closes no continuation row
+====================================================
+|a|
++more\|
+
+---
+
+(document
+  (table
+    (table_row
+      (table_cell)))
+  (paragraph
+    (backslash_escape)))
+
+====================================================
+C2-B-169: an escaped pipe inside a continuation cell
+====================================================
+|a|
++b\|c|
+
+---
+
+(document
+  (table
+    (table_row
+      (table_cell))
+    (table_continuation_row
+      (table_cell
+        (backslash_escape)))))

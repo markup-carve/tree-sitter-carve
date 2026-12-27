@@ -9536,6 +9536,11 @@ static bool scan_continuation_row(Scanner *s, TSLexer *lexer) {
       last_nonspace_was_pipe = true;
     } else if (lexer->lookahead != ' ' && lexer->lookahead != '\t') {
       last_nonspace_was_pipe = false;
+      // An escaped pipe closes no cell (C2-B-169).
+      if (lexer->lookahead == '\\') {
+        advance(s, lexer);
+        if (at_line_end(lexer) || lexer->eof(lexer)) break;
+      }
     }
     advance(s, lexer);
   }
@@ -10868,6 +10873,11 @@ static bool parse_plus_line(Scanner *s, TSLexer *lexer,
       last_nonspace_was_pipe = true;
     } else if (lexer->lookahead != ' ' && lexer->lookahead != '\t') {
       last_nonspace_was_pipe = false;
+      // An escaped pipe closes no cell (C2-B-169).
+      if (lexer->lookahead == '\\') {
+        advance(s, lexer);
+        if (at_line_end(lexer) || lexer->eof(lexer)) break;
+      }
     }
     advance(s, lexer);
   }
