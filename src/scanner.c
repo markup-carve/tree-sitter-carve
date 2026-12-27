@@ -18281,6 +18281,90 @@ static bool literal_pair_closes(Scanner *s, BracketProbe *probe) {
   return closed;
 }
 
+// How far `note_closer_only_in_code` reads: the notes of one paragraph each read
+// ahead, so the reach keeps the total linear.
+#define NOTE_CODE_REACH 4096
+
+// The plain probe closed a note at a `]` that a code span hides (C2-I-005), and
+// the paragraph holds no other closer: the `^[` is text. Answers yes only where
+// every code span is certain. Behind a brace, an angle bracket, a percent sign,
+// a link tail or a label a backtick may belong to another atom, so any `]` there
+// keeps the probe's answer.
+static bool note_closer_only_in_code(Scanner *s, BracketProbe *probe) {
+  TSLexer *lexer = &probe->lexer;
+  uint32_t closer = probe->position;
+  Block *row = find_block(s, TABLE_ROW);
+  // A continuation row may hold the closer.
+  if (row && (row->flags & BLOCK_FLAG_TABLE_ROW_CONTINUES)) return false;
+  bool certain = true, hidden = false;
+  unsigned depth = 0, marks = 0;
+  int32_t last = '[';
+  bracket_probe_rewind(probe, 0);
+  while (!lexer->eof(lexer)) {
+    if (probe->position > NOTE_CODE_REACH) return false;
+    int32_t c = lexer->lookahead;
+    if (at_line_end(lexer)) {
+      if (row) return hidden;
+      bool heading = one_line_host(s);
+      consume_line_end(s, lexer);
+      uint32_t line = probe->position, base = s->col_base;
+      while (probe->position <= NOTE_CODE_REACH && (lexer->lookahead == ' ' || lexer->lookahead == '\t')) advance(s, lexer);
+      if (probe->position > NOTE_CODE_REACH) return false;
+      bracket_probe_rewind(probe, line);
+      s->col_base = base;
+      uint16_t indent = consume_whitespace(s, lexer);
+      if (at_line_end(lexer) || lexer->eof(lexer)) return hidden;
+      // The line under a heading may continue it.
+      if (heading) return false;
+      if (probe_line_ends_paragraph(s, probe, indent)) return hidden;
+      last = '\n';
+      continue;
+    }
+    if (c == '`') {
+      uint32_t from = probe->position;
+      while (lexer->lookahead == '`' && probe->position <= NOTE_CODE_REACH) advance(s, lexer);
+      uint32_t width = probe->position - from;
+      bool closed = false;
+      while (!closed) {
+        if (lexer->eof(lexer) || at_line_end(lexer) || (row && lexer->lookahead == '|') ||
+            probe->position > NOTE_CODE_REACH) return false;
+        if (lexer->lookahead != '`') {
+          if (lexer->lookahead == ']') {
+            if (!certain) return false;
+            if (probe->position == closer) hidden = true;
+          }
+          advance(s, lexer);
+          continue;
+        }
+        uint32_t run = probe->position;
+        while (lexer->lookahead == '`' && probe->position <= NOTE_CODE_REACH) advance(s, lexer);
+        closed = probe->position - run == width && lexer->lookahead != '`';
+      }
+      last = '`';
+      continue;
+    }
+    if (c == '{' || c == '<' || c == '%' || (c == '(' && last == ']') ||
+        (c == '[' && (last == ']' || carve_is_alnum_ascii(last)))) certain = false;
+    if (c == ']') {
+      if (!certain || depth == 0) return false;
+      --depth;
+    } else if (c == '[') {
+      // The note takes one entry, every mark before this may hold one, and an
+      // opener past the limit is text (C2-I-118).
+      if (inline_depth(s) + ++depth + marks >= MAX_NESTING_DEPTH) return false;
+    } else if (c > ' ' && c < 0x7f && !carve_is_alnum_ascii(c)) {
+      ++marks;
+    }
+    last = c;
+    advance(s, lexer);
+    if (c == '\\' && !lexer->eof(lexer) && !at_line_end(lexer)) {
+      last = 'x';
+      advance(s, lexer);
+    }
+  }
+  return hidden;
+}
+
 static bool parse_inline_note_tie_break(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   // An opener read while 200 entries are open is text (C2-I-118).
   if (inline_depth(s) >= MAX_NESTING_DEPTH) return false;
@@ -18299,7 +18383,10 @@ static bool parse_inline_note_tie_break(Scanner *s, TSLexer *lexer, const bool *
   bool closed = note_probe(s, &probe, 0);
   s->col_base = base;
   if (closed) {
+    bool text = note_closer_only_in_code(s, &probe);
+    s->col_base = base;
     array_delete(&probe.characters);
+    if (text) return false;
     lexer->result_symbol = INLINE_NOTE_BEGIN;
     return true;
   }
