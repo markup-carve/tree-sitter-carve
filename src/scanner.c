@@ -4587,7 +4587,7 @@ static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
   }
   // The quote continuation cannot take the `>` of a quote attached at column 0,
   // so an indented closer stays code there.
-  if (list && quote && !list_opened_in_quote(s, list) && quote->content_col <= list->content_col &&
+  if (list && !list_opened_in_quote(s, list) && (s->state & STATE_LIST_CONTINUATION) &&
       line_column(s, lexer) != top->content_col) {
     return false;
   }
@@ -18509,9 +18509,12 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
     if (s->advances - run_start >= LONG_WORD && !keyword && seed_prev == 0 &&
         replay_count == 0 && (at_space || at_punctuation)) {
       mark_end(s, lexer);
+      // An autolink may span the word and its punctuation.
+      bool autolink = false;
       while (!at_space && !lexer->eof(lexer) && !at_line_end(lexer) &&
              lexer->lookahead != ' ' && lexer->lookahead != '\t' && lexer->lookahead != '<') {
-        if (lexer->lookahead == '>') return -1;
+        autolink = autolink || lexer->lookahead == '@' || lexer->lookahead == ':';
+        if (autolink && lexer->lookahead == '>') return -1;
         advance(s, lexer);
       }
       tree_sitter_carve_external_scanner_deserialize(s, s->entry_state, s->entry_length);
