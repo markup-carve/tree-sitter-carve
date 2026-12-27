@@ -776,3 +776,86 @@ C2-B-234: a caret glued to a pipe ends an attached table
             (table_cell))
           (comment_line)))))
   (paragraph))
+
+=====================================================
+C2-B-137: a comment behind a row of an attached table
+=====================================================
+- a
++
+| x |
+| b | %% n
+- z
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (table
+          (table_row
+            (table_cell))
+          (table_row
+            (table_cell)
+            (trailing_comment)))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+==================================================================
+C2-B-167: text behind the last pipe is no row of an attached table
+==================================================================
+- a
++
+| x |
+| b | text \}
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (table
+          (table_row
+            (table_cell))))))
+  (paragraph
+    (backslash_escape)))
+
+============================================================
+C2-B-249: a caret line below the table of a second plus line
+============================================================
+- a
++
+```
+x
+```
++
+| y |
+^x
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (code_block
+          (code_block_marker_begin)
+          (code)
+          (code_block_marker_end))
+        (list_continuation_marker)
+        (table
+          (table_row
+            (table_cell))))))
+  (paragraph))

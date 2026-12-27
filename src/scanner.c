@@ -10769,6 +10769,7 @@ static bool emit_plus_line(Scanner *s, TSLexer *lexer,
   if (opens_list) s->plus_decision = PLUS_OPENS_LIST;
   if (!empty && list) {
     s->state |= STATE_LIST_CONTINUATION;
+    list->flags &= (uint8_t)~BLOCK_FLAG_LIST_TARGET_PENDING;
     uint32_t selected_col = first_block && next_column == 0
                                 ? 0 : attachment_col;
     Block *inner_quote = find_block(s, BLOCK_QUOTE);
@@ -11114,16 +11115,26 @@ static uint8_t next_attached_row_prefix(Scanner *s, TSLexer *lexer,
     } else if (peek->lookahead == '|') {
       unsigned pipes = 0;
       int32_t last = 0;
+      // Behind the last pipe only an attribute block or a comment may stand.
+      bool attribute = false;
+      bool comment = false;
       while (!peek->eof(peek) && !at_line_end(peek)) {
         int32_t c = peek->lookahead;
-        if (c == '|') ++pipes;
-        if (c != ' ' && c != '\t') last = c;
         peek->advance(peek, false);
+        if (c == ' ' || c == '\t') continue;
+        if (c == '|') {
+          ++pipes;
+          attribute = comment = false;
+        } else if (last == '|') {
+          attribute = c == '{';
+          comment = c == '%' && peek->lookahead == '%';
+        }
+        last = c;
         // An escaped pipe closes no cell (C2-B-169).
         if (c == '\\' && (peek->lookahead == '|' || peek->lookahead == '\\'))
           peek->advance(peek, false);
       }
-      row = pipes >= 2 && (last == '|' || last == '}');
+      row = pipes >= 2 && (last == '|' || comment || (attribute && last == '}'));
     }
   }
   array_delete(&probe.characters);
