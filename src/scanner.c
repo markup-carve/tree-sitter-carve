@@ -4660,7 +4660,12 @@ static bool scan_quoted_code_fence_line(Scanner *s, TSLexer *lexer,
   }
   consume_whitespace(s, lexer);
   bool ending_newline = false;
+  bool glued_before = s->glued_quote_marker;
+  s->glued_quote_marker = false;
   uint8_t markers = scan_block_quote_markers(s, lexer, &ending_newline);
+  // The `>` of `> >```` is code, and the scan has read past it.
+  bool glued = s->glued_quote_marker;
+  s->glued_quote_marker = glued_before;
   Block *list = find_list(s);
   Block *quote = find_block(s, BLOCK_QUOTE);
   bool attached_prefix = top->type == CODE_BLOCK && list && quote &&
@@ -4695,6 +4700,7 @@ static bool scan_quoted_code_fence_line(Scanner *s, TSLexer *lexer,
     note_closer_past_blank_line(s, lexer);
     return false;
   }
+  if (glued) return false;
   char fence_char = (top->data & CODE_FENCE_TILDE) ? '~' : '`';
   uint16_t width = consume_fence_run(s, lexer, fence_char);
   return width >= (top->data & CODE_FENCE_WIDTH) &&
