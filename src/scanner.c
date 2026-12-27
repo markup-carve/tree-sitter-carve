@@ -59,6 +59,10 @@ static bool carve_is_grapheme_extender(int32_t c) {
 // paths to that rule.
 #define CARVE2_PLUS_ATTACHMENT 1
 #define PLUS_ARMED 4
+// An effective `+` stands above a list marker: that marker opens a list.
+#define PLUS_OPENS_LIST 5
+// This line is an attribute or comment line above a `+` target.
+#define PLUS_LEADING_LINE 6
 // In Carve 0.2 a spaced run (`- - -`, `* * *`) is nested markers, not a
 // thematic break (C2-B-160).
 #define CARVE2_SPACED_BREAK 0
@@ -461,6 +465,9 @@ typedef struct {
 static const uint8_t BLOCK_FLAG_LINE_BLOCK = 1 << 0;
 /// The div is a fenced quote (`::: >`), which can carry a caption.
 static const uint8_t BLOCK_FLAG_QUOTE_FENCE = 1 << 1;
+/// DIV and FIGURE_GROUP only: a `+` attached the div, so its body stays at the
+/// div's own column until the div closes (C2-B-248).
+static const uint8_t BLOCK_FLAG_DIV_ATTACHED = 1 << 2;
 // TABLE_ROW only: this row has exactly ONE cell and the line right after
 // it is a well-shaped `+` continuation row. Computed once, safely, while
 // scan_table_row already reads that line to decide the row's own kind -
@@ -497,9 +504,10 @@ static const uint8_t BLOCK_FLAG_LIST_QUOTED_COMMENT = 1 << 3;
 // `BLOCK_FLAG_BODY_OWNED_BY_FENCE`: the current line is a follower kept below
 // the content column, so it is paragraph text and opens no list.
 static const uint8_t BLOCK_FLAG_LIST_TEXT_LINE = 1 << 0;
-// Lists only: a `+`-attached block so far holds only attribute lines, so the
-// next line is still the attached block.
-static const uint8_t BLOCK_FLAG_LIST_ATTACHED_ATTRIBUTE = 1 << 7;
+// Lists only: a `+`-attached block so far holds only attribute and comment
+// lines, so the next line is still the attached block. Once the attached block
+// has closed (no `STATE_LIST_CONTINUATION`), its caption may still follow.
+static const uint8_t BLOCK_FLAG_LIST_TARGET_PENDING = 1 << 7;
 // A prefixed `+` at every open quote level belongs to this quoted item.
 static const uint8_t BLOCK_FLAG_LIST_FULL_QUOTE_PLUS = 1 << 6;
 // A literal, not the name above: C (and MSVC) rejects a static const
@@ -523,6 +531,9 @@ static const uint8_t BLOCK_FLAG_OPAQUE_QUOTE_TAIL = 1 << 3;
 static const uint8_t BLOCK_FLAG_LATER_OPAQUE_FENCE = 1 << 4;
 static const uint8_t BLOCK_FLAG_QUOTE_CONTINUATION_PENDING = 1 << 5;
 static const uint8_t BLOCK_FLAG_QUOTE_BLANK_PLUS = 1 << 1;
+// BLOCK_QUOTE only: a `+` attached the quote to its item, so its marks stay at
+// the attachment column (C2-B-248).
+static const uint8_t BLOCK_FLAG_QUOTE_ATTACHED = 1 << 4;
 // A quote-prefixed `+` can be scanned before its enclosing item closes.
 static const uint8_t BLOCK_FLAG_PLUS_AHEAD = 1 << 5;
 // The attached block starts outside the quote prefix.
@@ -1671,6 +1682,48 @@ static uint32_t inline_depth(Scanner *s) {
   return depth;
 }
 
+static Block *peek_block(Scanner *s);
+static bool is_attached_div(const Block *b) {
+  return b && (b->type == DIV || b->type == FIGURE_GROUP) &&
+         (b->flags & BLOCK_FLAG_DIV_ATTACHED);
+}
+
+static bool directly_in_attached_div(Scanner *s) {
+  return is_attached_div(peek_block(s));
+}
+
+/// The list whose item holds list `i` as a `+` attachment, or NULL. A list
+/// nested by indentation stands past its host's marker.
+static Block *attached_list_host(Scanner *s, uint32_t i) {
+  if (i == 0 || i >= s->open_blocks->size) return NULL;
+  Block *list = *array_get(s->open_blocks, i);
+  Block *host = *array_get(s->open_blocks, i - 1);
+  return is_list(list->type) && is_list(host->type) && host->data >= list->data ? host : NULL;
+}
+
+static bool in_attached_list(Scanner *s) {
+  for (uint32_t i = 1; i < s->open_blocks->size; ++i) {
+    if (attached_list_host(s, i)) return true;
+  }
+  return false;
+}
+
+static bool in_attached_quote(Scanner *s) {
+  for (uint32_t i = 0; i < s->open_blocks->size; ++i) {
+    Block *b = *array_get(s->open_blocks, i);
+    if (b->type == BLOCK_QUOTE && (b->flags & BLOCK_FLAG_QUOTE_ATTACHED)) return true;
+  }
+  return false;
+}
+
+/// Inside a div, quote or list that a `+` attached to an item?
+static bool in_attached_block(Scanner *s) {
+  for (uint32_t i = 0; i < s->open_blocks->size; ++i) {
+    if (is_attached_div(*array_get(s->open_blocks, i))) return true;
+  }
+  return in_attached_quote(s) || in_attached_list(s);
+}
+
 static void remove_block(Scanner *s) {
   s->missing_closers = 0;
   s->after_closer_char = 0;
@@ -1692,7 +1745,20 @@ static void remove_block(Scanner *s) {
     // still being parsed row by row -- so it must NOT clear the flag, or a
     // multi-row attached table would lose its later rows.
     if (removed->type != TABLE_ROW && removed->type != TABLE_CAPTION) {
+      Block *holder = peek_block(s);
+      if ((s->state & STATE_LIST_CONTINUATION) && holder && is_list(holder->type) &&
+          holder->type != LIST_DEFINITION && !is_list(removed->type)) {
+        holder->flags |= BLOCK_FLAG_LIST_TARGET_PENDING;
+      }
       s->state &= ~STATE_LIST_CONTINUATION;
+      if (is_attached_div(holder)) {
+        s->state |= STATE_LIST_CONTINUATION;
+        s->continuation_col = (uint8_t)holder->content_col;
+      } else if (holder && holder->type == BLOCK_QUOTE && holder->content_col >= 2 &&
+                 (holder->flags & BLOCK_FLAG_QUOTE_ATTACHED)) {
+        s->state |= STATE_LIST_CONTINUATION;
+        s->continuation_col = (uint8_t)(holder->content_col - 2);
+      }
     }
     if (removed->type == BLOCK_QUOTE) {
       bool blank = s->line_blank || (s->state & STATE_AFTER_BLANK_LINE);
@@ -1730,9 +1796,10 @@ static Block *peek_block(Scanner *s) {
 
 /// The 0.2 host test for a standalone `+` (C2-B-059 P1, P3): no quote mark
 /// before it and the innermost open container is a list item or a quote. The
-/// callers prove the line above is not blank.
+/// callers prove the line above is not blank. A `+` in the region of another one
+/// is text (C2-B-242).
 static bool plus_attach_host(Scanner *s) {
-  if (s->block_quote_level != 0) return false;
+  if (s->block_quote_level != 0 || in_attached_block(s)) return false;
   Block *top = peek_block(s);
   return top && ((is_list(top->type) && top->type != LIST_DEFINITION) ||
                  top->type == BLOCK_QUOTE);
@@ -2249,7 +2316,17 @@ static uint32_t list_item_margin(Scanner *s, Block *list) {
       (list->flags & BLOCK_FLAG_DEFINITION_TERM)) {
     return UINT32_MAX;
   }
-  return list->data;
+  // A blank line outside an open body ends a `+` region (C2-B-250). The list it
+  // attached then stands at its host's content column (C2-B-251).
+  uint32_t margin = list->data;
+  if ((s->state & STATE_AFTER_BLANK_LINE) && is_list(peek_block(s)->type)) {
+    for (uint32_t i = 1; i < s->open_blocks->size; ++i) {
+      Block *host = attached_list_host(s, i);
+      if (host) margin += host->content_col;
+      if (*array_get(s->open_blocks, i) == list) break;
+    }
+  }
+  return margin;
 }
 
 /// Is `list` opened inside a quote's margin? Then `indent` counts from after
@@ -2464,8 +2541,10 @@ static bool close_list_nested_block_if_needed(Scanner *s, TSLexer *lexer,
   }
 
   // A `+`-attached flush-left block (e.g. fenced code) legitimately sits at
-  // indent 0, below the list margin: don't tear it out of the item.
-  if (s->state & STATE_LIST_CONTINUATION) {
+  // indent 0, below the list margin: don't tear it out of the item. A fence in
+  // an item of an attached list keeps that item's margin.
+  if ((s->state & STATE_LIST_CONTINUATION) &&
+      !(top->type == CODE_BLOCK && in_attached_list(s))) {
     return false;
   }
 
@@ -3947,7 +4026,10 @@ static CommentFenceLine comment_fence_line(Scanner *s, TSLexer *lexer,
       if (b->type == BLOCK_QUOTE) break;
       if (is_list(b->type)) {
         s->indent = indent;
-        owned = quoted_line_reaches_list(s, lexer, b);
+        // The body of a block attached by a `+` is the item's at any column
+        // (C2-B-248).
+        owned = ((saved_state & STATE_LIST_CONTINUATION) && !in_attached_list(s)) ||
+                quoted_line_reaches_list(s, lexer, b);
         if (!owned && lexer->lookahead == '%')
           s->comment_line_closes = (uint8_t)(s->open_blocks->size - (uint32_t)i);
         break;
@@ -4013,6 +4095,7 @@ static bool parse_comment_fence(Scanner *s, TSLexer *lexer,
     if (valid_symbols[COMMENT_FENCE_END]) {
       remove_block(s);
       mark_end(s, lexer);
+      s->state &= ~STATE_AFTER_BLANK_LINE;
       lexer->result_symbol = COMMENT_FENCE_END;
       return true;
     }
@@ -4585,12 +4668,6 @@ static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
   if (div) {
     return false;
   }
-  // The quote continuation cannot take every `>` in a plus region, so only a
-  // closer at the opener's column ends a fence there.
-  if (list && !list_opened_in_quote(s, list) && (s->state & STATE_LIST_CONTINUATION) &&
-      line_column(s, lexer) != top->content_col) {
-    return false;
-  }
   char fence_char = (top->data & CODE_FENCE_TILDE) ? '~' : '`';
   uint16_t width = consume_fence_run(s, lexer, fence_char);
   return width >= (top->data & CODE_FENCE_WIDTH) &&
@@ -4712,6 +4789,7 @@ static bool parse_code_fence(Scanner *s, TSLexer *lexer,
         remove_block(s);
         // A raw block takes no caption (C2-B-147).
         s->caption_gap = raw ? CAPTION_HOST_NONE : CAPTION_HOST_THIS_LINE;
+        s->state &= ~STATE_AFTER_BLANK_LINE;
         lexer->result_symbol = CODE_BLOCK_END;
       } else {
         lexer->result_symbol = BLOCK_CLOSE;
@@ -5283,6 +5361,16 @@ static bool parse_block_quote(Scanner *s, TSLexer *lexer,
       s, s->block_quote_level + 1, marker_start_col, inside_paragraph);
   bool has_marker = marker_at_owner && !s->colon_run_declined &&
       scan_block_quote_marker(s, lexer, &ending_newline);
+  // A blank marked line that ends the input holds no code: the open fence
+  // closes before it, as no line of code can follow the marker.
+  bool in_quoted_code = valid_symbols[BLOCK_CLOSE] && peek_block(s) &&
+      peek_block(s)->type == CODE_BLOCK &&
+      count_blocks(s, BLOCK_QUOTE) == s->block_quote_level + 1;
+  if (has_marker && ending_newline && in_quoted_code && lexer->eof(lexer)) {
+    remove_block(s);
+    lexer->result_symbol = BLOCK_CLOSE;
+    return true;
+  }
   Block *quote_list_owner = find_list(s);
   Block *holding_quote = find_block(s, BLOCK_QUOTE);
   bool prefixed_plus = false;
@@ -5450,8 +5538,13 @@ static bool parse_block_quote(Scanner *s, TSLexer *lexer,
     }
     if (lexer->lookahead == '\n') {
       advance(s, lexer);
-      mark_end(s, lexer);
-      ending_newline = true;
+      // The last line's spaces past its marker are a line of code.
+      if (in_quoted_code && lexer->eof(lexer)) {
+        marker_end_pinned = true;
+      } else {
+        mark_end(s, lexer);
+        ending_newline = true;
+      }
     } else {
       // Includes end of input: `> ` at end of input reports no ending newline
       // either, and `>  ` there is the same line without one.
@@ -5504,6 +5597,7 @@ static bool parse_block_quote(Scanner *s, TSLexer *lexer,
   Block *highest_block_quote = find_block(s, BLOCK_QUOTE);
   Block *quote_list = find_list(s);
   if (has_marker && valid_symbols[BLOCK_CLOSE] && highest_block_quote &&
+      !((s->state & STATE_LIST_CONTINUATION) && !in_attached_list(s)) &&
       quote_list && marker_start_col < quote_list->content_col &&
       marker_start_col >= quote_list->data) {
     for (int i = (int)s->open_blocks->size - 1; i >= 0; --i) {
@@ -5523,7 +5617,7 @@ static bool parse_block_quote(Scanner *s, TSLexer *lexer,
   if (has_marker && highest_block_quote && quote_list &&
       !list_opened_in_quote(s, quote_list) &&
       (s->state & STATE_LIST_CONTINUATION) &&
-      marker_start_col == s->continuation_col &&
+      !in_attached_quote(s) && marker_start_col == s->continuation_col &&
       marker_count <= highest_block_quote->data) {
     marker_count = highest_block_quote->data + 1;
     matching_block_pos = 0;
@@ -5597,7 +5691,7 @@ static bool parse_block_quote(Scanner *s, TSLexer *lexer,
   Block *code = peek_block(s);
   bool attached_code_prefix = highest_block_quote && code &&
       code->type == CODE_BLOCK &&
-      (s->state & STATE_LIST_CONTINUATION) &&
+      (s->state & STATE_LIST_CONTINUATION) && !in_attached_list(s) &&
       !(s->state & STATE_QUOTED_LINE_SHORT_OF_ITEM) &&
       (highest_block_quote->flags & BLOCK_FLAG_QUOTE_ON_ITEM_MARKER_LINE) &&
       marker_count + 1 == highest_block_quote->data;
@@ -5808,6 +5902,7 @@ static bool parse_block_quote(Scanner *s, TSLexer *lexer,
     }
     uint16_t box = task_box_before_quote(s, marker_start_col);
     push_block(s, BLOCK_QUOTE, marker_count);
+    if (attached_list_quote) peek_block(s)->flags |= BLOCK_FLAG_QUOTE_ATTACHED;
     peek_block(s)->box_shift = box;
     if (count_blocks(s, BLOCK_QUOTE) == 1) s->band_sticky = false;
     peek_block(s)->flags |= BLOCK_FLAG_QUOTE_OPENING_LINE;
@@ -6023,6 +6118,11 @@ static bool line_misses_note(Scanner *s, uint32_t column);
 
 /// Does a line at `column` leave the innermost open item, note or div?
 static bool line_leaves_container(Scanner *s, TSLexer *lexer, uint16_t indent) {
+  Block *pending = peek_block(s);
+  if (pending && is_list(pending->type) && (s->state & STATE_LIST_CONTINUATION) &&
+      (pending->flags & BLOCK_FLAG_LIST_TARGET_PENDING)) {
+    return false;
+  }
   for (int i = (int)s->open_blocks->size - 1; i >= 0; --i) {
     Block *b = *array_get(s->open_blocks, i);
     if (b->type == BLOCK_QUOTE) return false;
@@ -7071,6 +7171,10 @@ static uint32_t quoted_item_owner_col(Scanner *s, Block *list) {
 static bool ensure_list_open(Scanner *s, BlockType type, uint16_t indent,
                              uint32_t marker_column) {
   Block *top = peek_block(s);
+  if (s->plus_decision == PLUS_OPENS_LIST) {
+    s->plus_decision = 0;
+    top = NULL;
+  }
   // Found a list with the same type and indent, we should continue it.
   if (top && top->type == type && top->data == indent) {
     return true;
@@ -7104,6 +7208,8 @@ static bool ensure_list_open(Scanner *s, BlockType type, uint16_t indent,
   }
   // A list and its first item open together, so both must fit (C2-B-190).
   if (nesting_depth(s) + 2 > MAX_NESTING_DEPTH) return false;
+  // A list in an attached div brings a margin of its own.
+  if (directly_in_attached_div(s)) s->state &= ~STATE_LIST_CONTINUATION;
   push_block(s, type, indent);
   return true;
 }
@@ -8027,6 +8133,8 @@ static bool description_reaches_list(Scanner *s, Block *list,
   return s->indent + 1u >= list->data || column + 1u >= list->data;
 }
 
+static bool parse_table_caption_begin(Scanner *s, TSLexer *lexer);
+
 static bool parse_list_item_end(Scanner *s, TSLexer *lexer,
                                 const bool *valid_symbols, bool at_eof) {
   // Captured before the block-quote / list-marker scans below advance the
@@ -8153,12 +8261,46 @@ static bool parse_list_item_end(Scanner *s, TSLexer *lexer,
     s->plus_decision = 0;
   }
 
-  // The line after a `+`-attached attribute line is the attached block.
-  if ((list->flags & BLOCK_FLAG_LIST_ATTACHED_ATTRIBUTE) &&
-      (s->state & STATE_LIST_CONTINUATION)) {
-    list->flags &= (uint8_t)~BLOCK_FLAG_LIST_ATTACHED_ATTRIBUTE;
-    if (!at_line_end(lexer) && !lexer->eof(lexer)) {
-      return false;
+  bool attached_closed = !(s->state & STATE_LIST_CONTINUATION) &&
+      (list->flags & BLOCK_FLAG_LIST_TARGET_PENDING);
+  if (attached_closed) list->flags &= (uint8_t)~BLOCK_FLAG_LIST_TARGET_PENDING;
+  if (attached_closed || (s->state & STATE_LIST_CONTINUATION)) {
+    // The line after a `+`-attached attribute or comment line is the attached
+    // block (C2-B-246).
+    if (list->flags & BLOCK_FLAG_LIST_TARGET_PENDING) {
+      list->flags &= (uint8_t)~BLOCK_FLAG_LIST_TARGET_PENDING;
+      if (!at_line_end(lexer) && !lexer->eof(lexer) &&
+          !(s->state & STATE_AFTER_BLANK_LINE)) {
+        if (lexer->lookahead == '|') s->attached_row_prefix = 0;
+        if (lexer->lookahead == '{') list->flags |= BLOCK_FLAG_LIST_TARGET_PENDING;
+        mark_end(s, lexer);
+        BracketProbe probe = bracket_probe_new(s, lexer);
+        if (scan_comment_only_line(s, &probe.lexer)) {
+          list->flags |= BLOCK_FLAG_LIST_TARGET_PENDING;
+          s->plus_decision = PLUS_LEADING_LINE;
+        } else if (scan_list_marker_token(s, &probe.lexer) != IGNORED &&
+            marker_line_has_content(s, &probe.lexer)) {
+          s->plus_decision = PLUS_OPENS_LIST;
+        }
+        array_delete(&probe.characters);
+        if (!valid_symbols[LIST_ITEM_CONTINUATION]) return false;
+        lexer->result_symbol = LIST_ITEM_CONTINUATION;
+        return true;
+      }
+    }
+    // The attached block's caption is in the item too (C2-B-249).
+    if (lexer->lookahead == '^' && s->caption_gap == CAPTION_HOST_HERE) {
+      if (valid_symbols[TABLE_CAPTION_BEGIN]) return parse_table_caption_begin(s, lexer);
+      mark_end(s, lexer);
+      BracketProbe probe = bracket_probe_new(s, lexer);
+      advance(s, &probe.lexer);
+      bool caption = probe.lexer.lookahead == ' ' && marker_line_has_content(s, &probe.lexer);
+      array_delete(&probe.characters);
+      if (caption) {
+        if (!valid_symbols[LIST_ITEM_CONTINUATION]) return false;
+        lexer->result_symbol = LIST_ITEM_CONTINUATION;
+        return true;
+      }
     }
   }
 
@@ -8422,6 +8564,13 @@ static bool parse_list_item_end(Scanner *s, TSLexer *lexer,
   list->flags &= (uint8_t)~BLOCK_FLAG_LIST_HARD_BOUNDARY;
   if (next_marker != IGNORED) {
     bool different_type = list_marker_to_block(next_marker) != list->type;
+    // A marker that continues the host's list, or any below a blank line, ends
+    // the list a `+` attached (C2-B-248, C2-B-250).
+    Block *host = attached_list_host(s, s->open_blocks->size - 1);
+    if (host && ((host->type == list_marker_to_block(next_marker) && host->data == list->data) ||
+                 (s->state & STATE_AFTER_BLANK_LINE))) {
+      different_type = true;
+    }
     // A list opened on a quoted marker line records its absolute column.
     // A list opened inside a quote records either its absolute column or the
     // indent its line had before the quote marker.
@@ -8829,6 +8978,8 @@ static bool parse_colon(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     // VALID openers is the smaller loss than three characters of source
     // uncovered on invalid ones.
     //
+    Block *host = peek_block(s);
+    bool in_item = host && (is_list(host->type) || is_attached_div(host));
     push_block(s, DIV, colons);
     if (c == '|') {
       peek_block(s)->flags |= BLOCK_FLAG_LINE_BLOCK;
@@ -8845,6 +8996,9 @@ static bool parse_colon(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     record_container_content_column(
         s, quoted_item_column_reached(s, start_col) ? (uint16_t)start_col
                                                     : s->indent);
+    if (in_item && (s->state & STATE_LIST_CONTINUATION) &&
+        peek_block(s)->content_col == s->continuation_col)
+      peek_block(s)->flags |= BLOCK_FLAG_DIV_ATTACHED;
     lexer->result_symbol = DIV_BEGIN;
     return true;
   }
@@ -8861,6 +9015,7 @@ static bool parse_colon(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     remove_block(s);
     s->caption_gap = hosts ? CAPTION_HOST_THIS_LINE : CAPTION_HOST_NONE;
     mark_end(s, lexer);
+    s->state &= ~STATE_AFTER_BLANK_LINE;
     lexer->result_symbol = DIV_END;
     return true;
   }
@@ -10316,7 +10471,7 @@ static bool scan_plus_owner_check(Scanner *s, TSLexer *lexer) {
   // (C2-B-059 P5). The lexer has moved past the `+`, so a refusal ends the scan.
   if (first_block) {
     bool takes = false;
-    if (!lexer->eof(lexer)) {
+    if (!lexer->eof(lexer) && !in_attached_block(s)) {
       consume_line_end(s, lexer);
       takes = !lexer->eof(lexer) && !at_line_end(lexer) &&
           lexer->lookahead != ' ' && lexer->lookahead != '\t' &&
@@ -10371,8 +10526,8 @@ static bool scan_plus_owner_check(Scanner *s, TSLexer *lexer) {
         bool item = marker != IGNORED &&
             marker != LIST_MARKER_DESCRIPTION &&
             marker_line_has_content(s, lexer);
-        sibling = item && list_marker_to_block(marker) == list->type;
-        // Another list's marker opens the attached block (C2-B-059 P6).
+        // A marker opens the attached list, the host's own too (C2-B-246).
+        sibling = item && s->block_quote_level > 0 && list_marker_to_block(marker) == list->type;
         refused = sibling;
       }
     }
@@ -10568,6 +10723,7 @@ static bool emit_plus_line(Scanner *s, TSLexer *lexer,
                 !next_line_end &&
                 (list || (note && note->type == FOOTNOTE)));
   bool sibling_item = false;
+  bool opens_list = false;
   // A follower `>` past the `+` line's own prefix (or, unprefixed, off the
   // outer quote's marker column) opens the attached quote, so no marker inside
   // it is a sibling item.
@@ -10587,6 +10743,12 @@ static bool emit_plus_line(Scanner *s, TSLexer *lexer,
                    (marker_column + 1 == list->data ||
                     (level == 0 && find_block(s, BLOCK_QUOTE) &&
                      next_column == attachment_col && next_char != '>'));
+    // Only a marker-line `+` refuses its own list's marker (C2-B-244).
+    if (sibling_item && next_column == 0 && next_char != '>' && level == 0 &&
+        (!marker_line || list_marker_to_block(marker) != list->type)) {
+      sibling_item = false;
+      opens_list = true;
+    }
     empty = sibling_item;
   }
   if (sibling_item && (find_block(s, BLOCK_QUOTE) || marker_line)) {
@@ -10604,8 +10766,10 @@ static bool emit_plus_line(Scanner *s, TSLexer *lexer,
     return false;
   }
   s->state &= ~STATE_LIST_CONTINUATION;
+  if (opens_list) s->plus_decision = PLUS_OPENS_LIST;
   if (!empty && list) {
     s->state |= STATE_LIST_CONTINUATION;
+    list->flags &= (uint8_t)~BLOCK_FLAG_LIST_TARGET_PENDING;
     uint32_t selected_col = first_block && next_column == 0
                                 ? 0 : attachment_col;
     Block *inner_quote = find_block(s, BLOCK_QUOTE);
@@ -10615,6 +10779,16 @@ static bool emit_plus_line(Scanner *s, TSLexer *lexer,
       selected_col = marker_column;
     }
     s->continuation_col = selected_col <= UINT8_MAX ? selected_col : 0;
+    if ((next_char == '{' || next_char == '%') && !find_block(s, BLOCK_QUOTE)) {
+      // Such lines belong to the region above its target (C2-B-246).
+      list->flags |= BLOCK_FLAG_LIST_TARGET_PENDING;
+      AttributeRunLine line = attribute_run_line(s, lexer);
+      s->indent = indent;
+      s->block_quote_level = level;
+      if (line == RUN_LINE_COMMENT) s->plus_decision = PLUS_LEADING_LINE;
+      else if (line != RUN_LINE_ATTRIBUTE)
+        list->flags &= (uint8_t)~BLOCK_FLAG_LIST_TARGET_PENDING;
+    }
   }
   Block *quote = find_block(s, BLOCK_QUOTE);
   if (!empty && !list && quote && next_char != '>') {
@@ -10904,13 +11078,26 @@ static bool parse_plus_line(Scanner *s, TSLexer *lexer,
 }
 
 static uint8_t next_attached_row_prefix(Scanner *s, TSLexer *lexer,
-                                         uint8_t expected_prefix) {
+                                         uint8_t expected_prefix,
+                                         bool *caption) {
+  *caption = false;
   if (!(s->state & STATE_LIST_CONTINUATION) || lexer->eof(lexer) ||
       at_line_end(lexer)) return UINT8_MAX;
   int32_t host_previous = s->host_previous;
   bool host_crossed_line = s->host_crossed_line;
   BracketProbe probe = bracket_probe_new(s, lexer);
   TSLexer *peek = &probe.lexer;
+  // Comment-only lines stand between a table's lines (C2-B-137).
+  if (expected_prefix == 0) {
+    uint32_t line_start = probe.position;
+    while (scan_comment_only_line(s, peek)) {
+      while (!peek->eof(peek) && !at_line_end(peek)) peek->advance(peek, false);
+      if (peek->eof(peek)) break;
+      consume_line_end(s, peek);
+      line_start = probe.position;
+    }
+    bracket_probe_rewind(&probe, line_start);
+  }
   uint8_t prefixes = 0;
   while (peek->lookahead == '>' && prefixes < UINT8_MAX - 1) {
     peek->advance(peek, false);
@@ -10918,21 +11105,32 @@ static uint8_t next_attached_row_prefix(Scanner *s, TSLexer *lexer,
     if (peek->lookahead == ' ') peek->advance(peek, false);
     else if (peek->lookahead != '>') break;
   }
-  unsigned pipes = 0;
-  int32_t last = 0;
-  if (prefixes == expected_prefix && peek->lookahead == '|') {
-    while (!peek->eof(peek) && !at_line_end(peek)) {
-      if (peek->lookahead == '|') ++pipes;
-      if (peek->lookahead != ' ' && peek->lookahead != '\t')
-        last = peek->lookahead;
+  bool row = false;
+  if (prefixes == expected_prefix) {
+    if (peek->lookahead == '^') {
       peek->advance(peek, false);
+      *caption = peek->lookahead == ' ' && marker_line_has_content(s, peek);
+    } else if (peek->lookahead == '+') {
+      row = scan_continuation_row(s, peek);
+    } else if (peek->lookahead == '|') {
+      uint16_t state = s->state;
+      uint16_t indent = s->indent;
+      uint8_t level = s->block_quote_level;
+      uint32_t col_base = s->col_base;
+      TokenType row_type;
+      bool continues = false;
+      advance(s, peek);
+      row = scan_table_row(s, peek, &row_type, &continues);
+      s->state = state;
+      s->indent = indent;
+      s->block_quote_level = level;
+      s->col_base = col_base;
     }
   }
   array_delete(&probe.characters);
   s->host_previous = host_previous;
   s->host_crossed_line = host_crossed_line;
-  return pipes >= 2 && (last == '|' || last == '}')
-      ? prefixes : UINT8_MAX;
+  return row ? prefixes : UINT8_MAX;
 }
 
 static bool caption_comment_line_ahead(Scanner *s, TSLexer *lexer);
@@ -11000,8 +11198,9 @@ static bool parse_table_end_newline(Scanner *s, TSLexer *lexer,
   mark_end(s, lexer);
   int32_t next_char = lexer->lookahead;
   if (attached_row) {
-    s->attached_row_prefix = next_attached_row_prefix(s, lexer, row_prefix);
-    if (s->attached_row_prefix == UINT8_MAX && next_char != '^' &&
+    bool caption = false;
+    s->attached_row_prefix = next_attached_row_prefix(s, lexer, row_prefix, &caption);
+    if (s->attached_row_prefix == UINT8_MAX && !caption &&
         next_char != '{') {
       s->state &= ~STATE_LIST_CONTINUATION;
     }
@@ -11825,7 +12024,8 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
           Block *attached = peek_block(s);
           if ((s->state & STATE_LIST_CONTINUATION) && attached &&
               is_list(attached->type)) {
-            attached->flags |= BLOCK_FLAG_LIST_ATTACHED_ATTRIBUTE;
+            attached->flags |= BLOCK_FLAG_LIST_TARGET_PENDING;
+            s->plus_decision = PLUS_LEADING_LINE;
           }
           lexer->result_symbol = BLOCK_ATTRIBUTE_BEGIN;
           if (has_table_flag) s->table_attribute_pending = 1;
@@ -12132,7 +12332,7 @@ static bool end_paragraph_in_block_quote(Scanner *s, TSLexer *lexer,
     if (is_list(b->type) && b->content_col != 0) holder = b;
   }
   if (holder && first_marker_col < holder->content_col &&
-      !(s->state & STATE_LIST_CONTINUATION)) {
+      (!(s->state & STATE_LIST_CONTINUATION) || in_attached_list(s))) {
     *markers_seen = 0;
     s->glued_quote_marker = true;
     return false;
@@ -12670,9 +12870,11 @@ static int drop_reach_top(Scanner *s) {
 }
 
 static bool at_block_opener_margin(Scanner *s, uint32_t column) {
-  // The attachment column takes precedence over the item's content column.
+  // The attachment column takes precedence over the item's content column,
+  // except in the items of an attached list.
   if (s->state & STATE_LIST_CONTINUATION) {
-    return column == s->continuation_col;
+    return column == s->continuation_col ||
+        (in_attached_list(s) && column == find_list(s)->content_col);
   }
   if (list_item_open(s)) {
     return opener_reaches_item_margin(s, column);
@@ -13189,6 +13391,12 @@ static bool abbreviation_definition_follows(Scanner *s, TSLexer *lexer) {
 /// in a list item: the line folds in lazily unless it is a sibling marker of
 /// an enclosing list (corpus 448, 507).
 static bool marker_folds_into_nested_paragraph(Scanner *s, uint32_t column) {
+  // Only a list opened in an attached div takes a marker there (C2-B-235).
+  for (int i = (int)s->open_blocks->size - 1; i >= 0; --i) {
+    Block *b = *array_get(s->open_blocks, i);
+    if (is_list(b->type) || b->type == FOOTNOTE) break;
+    if (is_attached_div(b)) return true;
+  }
   // A list marker interrupts only on a line that carries the quote mark of
   // every quote its list sits in (C2-B-020); otherwise it is a lazy line.
   if (find_list(s) != NULL) {
@@ -13532,8 +13740,7 @@ static bool line_block_stanza_ends(Scanner *s, TSLexer *lexer) {
 static bool close_paragraph_lazy_line(Scanner *s, TSLexer *lexer);
 
 /// A standalone `+` line whose next line starts a block at column 0 (C2-B-059
-/// P5). A marker of the host's own list is refused too: this grammar cannot
-/// open the nested list that line would start. Consumes the `+` line.
+/// P5). Consumes the `+` line.
 static bool plus_line_attaches(Scanner *s, TSLexer *lexer) {
   advance(s, lexer);
   while (lexer->lookahead == ' ' || lexer->lookahead == '\t') advance(s, lexer);
@@ -13543,12 +13750,7 @@ static bool plus_line_attaches(Scanner *s, TSLexer *lexer) {
       lexer->lookahead == '\t') {
     return false;
   }
-  Block *host = peek_block(s);
-  if (!is_list(host->type)) return true;
-  TokenType marker = scan_list_marker_token(s, lexer);
-  return !(marker != IGNORED && marker != LIST_MARKER_DESCRIPTION &&
-           marker_line_has_content(s, lexer) &&
-           list_marker_to_block(marker) == host->type);
+  return true;
 }
 
 static bool close_paragraph(Scanner *s, TSLexer *lexer) {
@@ -18826,10 +19028,17 @@ static void count_caption_gap(Scanner *s, TSSymbol token) {
       token != TABLE_ROW_END_NEWLINE) {
     return;
   }
+  Block *list = find_list(s);
   bool ends_host = !s->line_blank && token != NEWLINE_INLINE &&
       (s->caption_gap == CAPTION_HOST_THIS_LINE ||
        s->caption_gap == CAPTION_HOST_IMAGE_LINE ||
        token == TABLE_ROW_END_NEWLINE);
+  if (s->plus_decision == PLUS_LEADING_LINE) {
+    s->plus_decision = 0;
+  } else if (list && list->type != LIST_DEFINITION &&
+             !(ends_host && !(s->state & STATE_LIST_CONTINUATION))) {
+    list->flags &= (uint8_t)~BLOCK_FLAG_LIST_TARGET_PENDING;
+  }
   // A comment-only line separates no caption from its block (C2-B-137).
   if (ends_host && s->caption_comment_ahead) {
     s->caption_gap = CAPTION_HOST_THIS_LINE;
@@ -20624,9 +20833,9 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     // Clearing here rather than in `remove_block` covers every attached block
     // kind at once, and leaves the multi-row case alone: rows of one table
     // carry no blank line between them. A blank line inside an attached open
-    // FENCE is fence body, not the end of the block, so the flag stays.
+    // FENCE or div is its body, not the end of the block, so the flag stays.
     Block *open_top = peek_block(s);
-    if (!open_top || open_top->type != CODE_BLOCK) {
+    if (!open_top || (open_top->type != CODE_BLOCK && !directly_in_attached_div(s))) {
       s->state &= ~STATE_LIST_CONTINUATION;
       for (uint32_t i = 0; i < s->open_blocks->size; ++i) {
         Block *b = *array_get(s->open_blocks, i);
@@ -20919,12 +21128,14 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     if (!valid_symbols[INDENTED_CONTENT_SPACER]) return false;
     return parse_indented_content_spacer(s, lexer, false);
   }
+  bool attached_row = (s->state & STATE_LIST_CONTINUATION) &&
+                      s->attached_row_prefix == 0 && s->indent == s->continuation_col;
   if (valid_symbols[TABLE_LIST_ROW_CHECK] &&
       (lexer->lookahead == '|' ||
        (lexer->lookahead == '%' && valid_symbols[TABLE_COMMENT_LINE]) ||
        (lexer->lookahead == '+' && !s->after_separator_row &&
         count_blocks(s, BLOCK_QUOTE) == s->block_quote_level)) &&
-      (footnote_row ||
+      (footnote_row || attached_row ||
        (find_list(s) && (lexer->lookahead == '%' ||
                          quoted_line_reaches_list(s, lexer, find_list(s)))))) {
     uint16_t indent = s->indent;
@@ -21026,6 +21237,10 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       // passes it on.
       if (!closed && admitted) {
         comment_list->flags |= BLOCK_FLAG_LIST_COMMENT_RETAINS;
+      }
+      if (comment_only && (state & STATE_LIST_CONTINUATION) &&
+          (comment_list->flags & BLOCK_FLAG_LIST_TARGET_PENDING)) {
+        s->plus_decision = PLUS_LEADING_LINE;
       }
       lexer->result_symbol = LIST_ITEM_CONTINUATION;
       return true;
