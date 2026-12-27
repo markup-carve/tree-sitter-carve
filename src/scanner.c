@@ -18488,14 +18488,18 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
     // themselves; leaving the characters alone keeps every token they can be
     // part of (a glued mention, a tag, a keyword) reachable.
     //
-    // Except a long word that ends at whitespace and holds no keyword: no such
-    // token can start inside it, and declining makes this reader and the
+    // Except a long word that ends at whitespace or at punctuation that glues
+    // to no word, and holds no keyword: no such token can start inside it, and declining makes this reader and the
     // internal lexer each reread the rest of the word at every character. It
     // is taken whole, with the state this call started from.
     bool at_space = word_end == ' ' || word_end == '\t' || word_end == '\r' ||
                     word_end == '\n' || (word_end == 0 && lexer->eof(lexer));
+    bool at_punctuation = word_end == '.' || word_end == ';' || word_end == '?' ||
+                          word_end == '(' || word_end == ')' || word_end == '[' ||
+                          word_end == ']' || word_end == '|' || word_end == '"' ||
+                          word_end == '\'' || word_end == '&' || word_end == '%';
     if (s->advances - run_start >= LONG_WORD && !keyword && seed_prev == 0 &&
-        replay_count == 0 && at_space) {
+        replay_count == 0 && (at_space || at_punctuation)) {
       tree_sitter_carve_external_scanner_deserialize(s, s->entry_state, s->entry_length);
       mark_end(s, lexer);
       lexer->result_symbol = LITERAL_RUN;
