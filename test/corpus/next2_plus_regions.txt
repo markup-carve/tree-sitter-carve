@@ -614,3 +614,118 @@ C2-B-109: a fence in nested quotes attached at the item column
                   (block_quote_marker)
                   (block_quote_marker)
                   (code_block_marker_end))))))))))
+
+==================================================================
+C2-B-249: a caret glued to text is no caption of an attached table
+==================================================================
+- a
++
+| x |
+^x
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (table
+          (table_row
+            (table_cell))))))
+  (paragraph))
+
+===================================================================
+C2-B-250: a comment block in an attached list keeps its item margin
+===================================================================
+- a
++
+1. %%% note
+- b
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (list
+          (list_item
+            (list_marker_decimal_period)
+            (list_item_content
+              (fenced_comment_block
+                (comment_fence_marker_begin)
+                (comment_fence_info)))))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+=================================================
+C2-B-248: a continuation row of an attached table
+=================================================
+- a
++
+| x |
++ y |
+- z
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (table
+          (table_row
+            (table_cell))
+          (table_continuation_row
+            (table_cell)))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+==============================================================
+C2-B-137: comment lines between the lines of an attached table
+==============================================================
+- a
++
+| x |
+%% c
+| y |
+%% d
+^ cap
+- z
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (table
+          (table_row
+            (table_cell))
+          (comment_line)
+          (table_row
+            (table_cell))
+          (comment_line)
+          (table_caption
+            (marker)
+            (content)))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))

@@ -4028,7 +4028,7 @@ static CommentFenceLine comment_fence_line(Scanner *s, TSLexer *lexer,
         s->indent = indent;
         // The body of a block attached by a `+` is the item's at any column
         // (C2-B-248).
-        owned = (saved_state & STATE_LIST_CONTINUATION) ||
+        owned = ((saved_state & STATE_LIST_CONTINUATION) && !in_attached_list(s)) ||
                 quoted_line_reaches_list(s, lexer, b);
         if (!owned && lexer->lookahead == '%')
           s->comment_line_closes = (uint8_t)(s->open_blocks->size - (uint32_t)i);
@@ -11077,13 +11077,26 @@ static bool parse_plus_line(Scanner *s, TSLexer *lexer,
 }
 
 static uint8_t next_attached_row_prefix(Scanner *s, TSLexer *lexer,
-                                         uint8_t expected_prefix) {
+                                         uint8_t expected_prefix,
+                                         bool *caption) {
+  *caption = false;
   if (!(s->state & STATE_LIST_CONTINUATION) || lexer->eof(lexer) ||
       at_line_end(lexer)) return UINT8_MAX;
   int32_t host_previous = s->host_previous;
   bool host_crossed_line = s->host_crossed_line;
   BracketProbe probe = bracket_probe_new(s, lexer);
   TSLexer *peek = &probe.lexer;
+  // Comment-only lines stand between a table's lines (C2-B-137).
+  if (expected_prefix == 0) {
+    uint32_t line_start = probe.position;
+    while (scan_comment_only_line(s, peek)) {
+      while (!peek->eof(peek) && !at_line_end(peek)) peek->advance(peek, false);
+      if (peek->eof(peek)) break;
+      consume_line_end(s, peek);
+      line_start = probe.position;
+    }
+    bracket_probe_rewind(&probe, line_start);
+  }
   uint8_t prefixes = 0;
   while (peek->lookahead == '>' && prefixes < UINT8_MAX - 1) {
     peek->advance(peek, false);
@@ -11091,9 +11104,14 @@ static uint8_t next_attached_row_prefix(Scanner *s, TSLexer *lexer,
     if (peek->lookahead == ' ') peek->advance(peek, false);
     else if (peek->lookahead != '>') break;
   }
+  if (peek->lookahead == '^') {
+    peek->advance(peek, false);
+    *caption = peek->lookahead == ' ' && marker_line_has_content(s, peek);
+  }
   unsigned pipes = 0;
   int32_t last = 0;
-  if (prefixes == expected_prefix && peek->lookahead == '|') {
+  if (prefixes == expected_prefix && (peek->lookahead == '|' || peek->lookahead == '+')) {
+    if (peek->lookahead == '+') ++pipes;
     while (!peek->eof(peek) && !at_line_end(peek)) {
       if (peek->lookahead == '|') ++pipes;
       if (peek->lookahead != ' ' && peek->lookahead != '\t')
@@ -11173,8 +11191,9 @@ static bool parse_table_end_newline(Scanner *s, TSLexer *lexer,
   mark_end(s, lexer);
   int32_t next_char = lexer->lookahead;
   if (attached_row) {
-    s->attached_row_prefix = next_attached_row_prefix(s, lexer, row_prefix);
-    if (s->attached_row_prefix == UINT8_MAX && next_char != '^' &&
+    bool caption = false;
+    s->attached_row_prefix = next_attached_row_prefix(s, lexer, row_prefix, &caption);
+    if (s->attached_row_prefix == UINT8_MAX && !caption &&
         next_char != '{') {
       s->state &= ~STATE_LIST_CONTINUATION;
     }
