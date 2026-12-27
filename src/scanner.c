@@ -609,6 +609,9 @@ enum {
   // in closes, so its content ends at that closer. Decided at the opening
   // ticks, where the lexer may still read ahead.
   INLINE_STOPS_AT_SPAN_CLOSER = 1 << 1,
+  // This VERBATIM run was continued and has taken nothing since. Continuing it
+  // again would never end.
+  INLINE_VERBATIM_CONTINUED = 1 << 0,
   // Square-bracket labels use this type-specific bit to bound comments.
   INLINE_LABEL = 1 << 1,
   // On a braced square span, an extension cut can leave literal closes.
@@ -3199,6 +3202,7 @@ static bool parse_verbatim_content(Scanner *s, TSLexer *lexer, bool end_valid,
     }
     mark_end(s, lexer);
   }
+  top->flags &= ~INLINE_VERBATIM_CONTINUED;
   // The closer of the braced span this run sits in, where the opening ticks
   // established that no matching run comes first. See
   // `verbatim_run_reaches_span_closer`.
@@ -21281,7 +21285,11 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     Inline *run = peek_inline(s);
     if (run != NULL && run->type == VERBATIM) {
       if (valid_symbols[VERBATIM_CONTINUE] && !lexer->eof(lexer) &&
+          !(run->flags & INLINE_VERBATIM_CONTINUED) &&
           verbatim_line_continues(s, lexer)) {
+        if (!(s->state & STATE_NEXT_VERBATIM_LINE_IS_COMMENT)) {
+          run->flags |= INLINE_VERBATIM_CONTINUED;
+        }
         lexer->result_symbol = VERBATIM_CONTINUE;
         return true;
       }
