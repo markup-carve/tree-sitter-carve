@@ -859,3 +859,48 @@ x
           (table_row
             (table_cell))))))
   (paragraph))
+
+=========================================================================
+C2-B-168: a comment glued to the last pipe is no row of an attached table
+=========================================================================
+- a
++
+| x |
+| b |%% n
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (table
+          (table_row
+            (table_cell))))))
+  (paragraph))
+
+========================================================
+C2-B-167: a pipe in a row attribute of an attached table
+========================================================
+- a
++
+| x |
+| b |{title="one|two"}
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (table
+          (table_row
+            (table_cell))
+          (table_row
+            (table_cell)))))))

@@ -11113,28 +11113,18 @@ static uint8_t next_attached_row_prefix(Scanner *s, TSLexer *lexer,
     } else if (peek->lookahead == '+') {
       row = scan_continuation_row(s, peek);
     } else if (peek->lookahead == '|') {
-      unsigned pipes = 0;
-      int32_t last = 0;
-      // Behind the last pipe only an attribute block or a comment may stand.
-      bool attribute = false;
-      bool comment = false;
-      while (!peek->eof(peek) && !at_line_end(peek)) {
-        int32_t c = peek->lookahead;
-        peek->advance(peek, false);
-        if (c == ' ' || c == '\t') continue;
-        if (c == '|') {
-          ++pipes;
-          attribute = comment = false;
-        } else if (last == '|') {
-          attribute = c == '{';
-          comment = c == '%' && peek->lookahead == '%';
-        }
-        last = c;
-        // An escaped pipe closes no cell (C2-B-169).
-        if (c == '\\' && (peek->lookahead == '|' || peek->lookahead == '\\'))
-          peek->advance(peek, false);
-      }
-      row = pipes >= 2 && (last == '|' || comment || (attribute && last == '}'));
+      uint16_t state = s->state;
+      uint16_t indent = s->indent;
+      uint8_t level = s->block_quote_level;
+      uint32_t col_base = s->col_base;
+      TokenType row_type;
+      bool continues = false;
+      advance(s, peek);
+      row = scan_table_row(s, peek, &row_type, &continues);
+      s->state = state;
+      s->indent = indent;
+      s->block_quote_level = level;
+      s->col_base = col_base;
     }
   }
   array_delete(&probe.characters);
