@@ -250,3 +250,31 @@ C2-I-087: a label with a bracket before an unfinished parenthesis
 
 (document
   (paragraph))
+
+=========================================================================
+C2-I-087: the bracket of a blank footnote label closes the link around it
+=========================================================================
+[a [^ ](u) b](v)
+
+---
+
+(document
+  (paragraph
+    (inline_link
+      (link_text)
+      (inline_link_destination))))
+
+=========================================================================
+C2-I-087: the bracket of a blank footnote label closes the span around it
+=========================================================================
+[a [^ ]{.c}
+
+---
+
+(document
+  (paragraph
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class))))))

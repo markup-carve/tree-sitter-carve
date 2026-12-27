@@ -17477,7 +17477,7 @@ static bool footnote_label_bracket_ahead(Scanner *s, TSLexer *lexer) {
   if (lexer->lookahead != '(') return true;
   // The grammar joins an unfinished `(...` to the label, which then has no
   // reading as a reference, so the label stays text there.
-  while (lexer->lookahead != ')') {
+  for (unsigned n = 0; n < 256 && lexer->lookahead != ')'; ++n) {
     if (at_line_end(lexer) || lexer->eof(lexer)) return false;
     bool space = lexer->lookahead == ' ' || lexer->lookahead == '\t';
     advance(s, lexer);
@@ -17584,6 +17584,7 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
   // `_symbol_fallback` branch (see `grammar.js`).
   if (valid_symbols[IN_FALLBACK]) {
     bool balanced_bracket = false;
+    bool blank_label = false;
     // There's a challenge when we have multiple elements inside an inline
     // link:
     //
@@ -17633,8 +17634,13 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       bool balanced = probe_square_bracket_lookahead_states(s, &probe, top);
       array_delete(&probe.characters);
       // Behind `[^` no link text or span starts (C2-I-087).
-      if (valid_symbols[FOOTNOTE_LABEL_MARK_BEGIN])
+      // The `]` of a blank label then closes the bracket around it.
+      blank_label = balanced && valid_symbols[FOOTNOTE_LABEL_MARK_BEGIN] &&
+          (s->state & (STATE_BRACKET_STARTS_SPAN | STATE_BRACKET_STARTS_INLINE_LINK));
+      if (blank_label) {
         s->state &= ~(STATE_BRACKET_STARTS_SPAN | STATE_BRACKET_STARTS_INLINE_LINK);
+        balanced = false;
+      }
       if (balanced && (s->state & (STATE_BRACKET_STARTS_SPAN | STATE_BRACKET_STARTS_INLINE_LINK))) {
         push_inline_flagged(s, SQUARE_BRACKET_SPAN, 0, INLINE_BRACED);
         lexer->result_symbol = token;
@@ -17646,7 +17652,7 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       }
       balanced_bracket = balanced;
       // Unclosed, it stays open on the bracket stack (C2-I-118).
-      if (!balanced) push_phantom(s);
+      if (!balanced && !blank_label) push_phantom(s);
     }
 
     // This is where we've reached the `(` in:
@@ -17705,7 +17711,7 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       } else {
         push_inline_flagged(s, LITERAL_BRACKET, 0, 0);
       }
-    } else if (open != NULL && !bare && inline_type != BOLD_ITALIC &&
+    } else if (open != NULL && !bare && !blank_label && inline_type != BOLD_ITALIC &&
                !(inline_type == EMPHASIS &&
                  (open->flags & INLINE_COMBINED_FALLBACK))) {
       ++open->data;
