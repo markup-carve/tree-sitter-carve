@@ -1,0 +1,197 @@
+===========================================
+C2-I-080: a link label wraps more than once
+===========================================
+[x][a
+b
+c]
+
+---
+
+(document
+  (paragraph
+    (full_reference_link
+      (link_text)
+      (link_label))))
+
+===============================================
+C2-I-080: a footnote label wraps more than once
+===============================================
+[^a
+b
+c]
+
+---
+
+(document
+  (paragraph
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end))))
+
+=============================================
+C2-I-080: an image label wraps more than once
+=============================================
+![x][a
+b
+c]
+
+---
+
+(document
+  (paragraph
+    (full_reference_image
+      (image_description)
+      (link_label))))
+
+====================================
+C2-I-080: a wrapped label in a quote
+====================================
+> [x][a
+> b
+> c]
+
+---
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (paragraph
+        (full_reference_link
+          (link_text)
+          (link_label))))))
+
+=============================================
+C2-I-080: a label does not cross a blank line
+=============================================
+[x][a
+
+b]
+
+---
+
+(document
+  (paragraph)
+  (paragraph))
+
+=============================================
+C2-I-080: a label does not cross a table line
+=============================================
+[x][a
+| b |
+c]
+
+---
+
+(document
+  (paragraph)
+  (table
+    (table_row
+      (table_cell)))
+  (paragraph))
+
+=======================================
+C2-I-080: a heading label does not wrap
+=======================================
+= [x][a
+b]
+
+---
+
+(document
+  (section
+    (heading
+      (marker)
+      (content))
+    (section_content
+      (paragraph))))
+
+=====================================================
+C2-I-077: a comment line hides the bracket of a label
+=====================================================
+[x][a
+%% c]
+
+---
+
+(document
+  (paragraph
+    (comment_line)))
+
+=========================================================
+C2-B-197: a caption below an image with a bracket in code
+=========================================================
+![a `]` b](u)
+^ Caption
+
+---
+
+(document
+  (paragraph
+    (inline_image
+      (image_description
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end)))
+      (inline_link_destination)))
+  (caption
+    (caption_marker)
+    (caption_content)))
+
+=========================================================
+C2-B-197: an unclosed code run in the description is text
+=========================================================
+![a `b](u)
+^ Caption
+
+---
+
+(document
+  (paragraph
+    (inline_image
+      (image_description)
+      (inline_link_destination)))
+  (caption
+    (caption_marker)
+    (caption_content)))
+
+======================================================
+C2-B-197: a caption below an image with a padded label
+======================================================
+![a][ a ]
+^ Caption
+
+---
+
+(document
+  (paragraph
+    (full_reference_image
+      (image_description)
+      (link_label)))
+  (caption
+    (caption_marker)
+    (caption_content)))
+
+===================================
+C2-B-197: a blank label is no image
+===================================
+![a][ ]
+^ Caption
+
+---
+
+(document
+  (paragraph))
+
+=======================================================
+C2-N-002: an inline directive is text with its own tags
+=======================================================
+See {{ a.crv #intro }} now.
+
+---
+
+(document
+  (paragraph
+    (tag)))

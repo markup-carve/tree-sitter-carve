@@ -39,7 +39,7 @@ text
   (paragraph))
 
 ===============================================================================
-C2-B-024: include under paragraph is lazy
+C2-B-024: include under paragraph is lazy text
 ===============================================================================
 text
 {{ other.crv }}
@@ -47,11 +47,7 @@ text
 -------------------------------------------------------------------------------
 
 (document
-  (paragraph
-    (include_directive
-      (include_open)
-      (include_path)
-      (include_close))))
+  (paragraph))
 
 ===============================================================================
 C2-B-175: plus table continuation remains a row

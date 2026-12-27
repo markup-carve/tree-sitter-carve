@@ -213,11 +213,7 @@ text
 -------------------------------------------------------------------------------
 
 (document
-  (paragraph
-    (include_directive
-      (include_open)
-      path: (include_path)
-      (include_close))))
+  (paragraph))
 
 ===============================================================================
 C2-B-156: an include block in a list item

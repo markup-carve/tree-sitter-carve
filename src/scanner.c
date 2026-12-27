@@ -15525,24 +15525,28 @@ static uint16_t bracket_note_scope(Scanner *s, bool natural, bool top) {
 /// (C2-I-078, C2-I-079), up to the next unescaped `]`, wrapping once
 /// (C2-I-080), with no line comment in it (C2-I-077). Without this the label's
 /// `[` and an ordinary bracket compete for one token.
-static bool link_label_ahead(Scanner *s, TSLexer *lexer) {
+static bool one_line_host(Scanner *s);
+static bool probe_line_ends_paragraph(Scanner *s, BracketProbe *probe, uint16_t indent);
+
+static bool probe_link_label(Scanner *s, BracketProbe *probe) {
+  TSLexer *lexer = &probe->lexer;
   advance(s, lexer);
   if (lexer->lookahead == '@' || lexer->lookahead == '^') return false;
-  bool filled = false, wrapped = false;
+  bool filled = false;
   int32_t previous = '[';
   while (!lexer->eof(lexer)) {
     int32_t c = lexer->lookahead;
     if (c == ']') return filled;
     if (at_line_end(lexer)) {
-      if (wrapped) return false;
-      wrapped = true;
+      if (one_line_host(s)) return false;
       consume_line_end(s, lexer);
-      consume_whitespace(s, lexer);
-      if (at_line_end(lexer) || lexer->eof(lexer) || lexer->lookahead == ']') return false;
+      uint16_t indent = consume_whitespace(s, lexer);
+      if (at_line_end(lexer) || lexer->eof(lexer) || lexer->lookahead == ']' ||
+          probe_line_ends_paragraph(s, probe, indent)) return false;
       previous = '\n';
       continue;
     }
-    if (c == '%' && (previous == ' ' || previous == '\t')) {
+    if (c == '%' && (previous == ' ' || previous == '\t' || previous == '\n')) {
       advance(s, lexer);
       if (lexer->lookahead == '%') return false;
     } else if (c == '\\') {
@@ -15559,7 +15563,13 @@ static bool link_label_ahead(Scanner *s, TSLexer *lexer) {
   return false;
 }
 
-static bool probe_line_ends_paragraph(Scanner *s, BracketProbe *probe, uint16_t indent);
+static bool link_label_ahead(Scanner *s, TSLexer *lexer) {
+  if (lexer->advance == bracket_probe_advance) return probe_link_label(s, (BracketProbe *)lexer);
+  BracketProbe probe = bracket_probe_new(s, lexer);
+  bool label = probe_link_label(s, &probe);
+  array_delete(&probe.characters);
+  return label;
+}
 
 // Past its first line break the run reads through `probe`, so each later line
 // can be tested for a paragraph end (#793). `*reading` says the probe is live.
@@ -15736,7 +15746,7 @@ static bool parse_plain_bracket_run(Scanner *s, TSLexer *lexer) {
 // Counting depth means the outer lookahead only ever tests the `]` that
 // actually belongs to it.
 // Past the caret of `[^`: reads a footnote label to its `]`, not blank, across
-// at most one line break (C2-I-087). False leaves the lexer inside the label.
+// line breaks but no blank line (C2-I-087). False leaves the lexer inside the label.
 static bool footnote_label_ahead(Scanner *s, TSLexer *lexer);
 static bool probe_footnote_label(Scanner *s, TSLexer *lexer) {
   advance(s, lexer);
@@ -15822,7 +15832,7 @@ static bool footnote_label_ahead(Scanner *s, TSLexer *lexer) {
 static bool footnote_label_scan(Scanner *s, TSLexer *lexer, bool *bracket) {
   if (close_none_holds(s, lexer)) return false;
   BracketProbe *probe = lexer->advance == bracket_probe_advance ? (BracketProbe *)lexer : NULL;
-  bool filled = false, wrapped = false;
+  bool filled = false;
   while (!lexer->eof(lexer)) {
     int32_t c = lexer->lookahead;
     if (c == ']') {
@@ -15831,12 +15841,10 @@ static bool footnote_label_scan(Scanner *s, TSLexer *lexer, bool *bracket) {
       return true;
     }
     if (at_line_end(lexer)) {
-      if (wrapped) return false;
       if (one_line_host(s)) {
         note_close_none(s, probe, false);
         return false;
       }
-      wrapped = true;
       uint32_t line_end = probe ? probe->position : 0, end_base = s->col_base;
       consume_line_end(s, lexer);
       if (at_line_end(lexer) || lexer->eof(lexer)) {
@@ -15853,8 +15861,22 @@ static bool footnote_label_scan(Scanner *s, TSLexer *lexer, bool *bracket) {
           note_close_none(s, probe, false);
           return false;
         }
+        // A comment line takes the `]` on it (C2-I-077).
+        bool comment = false;
+        if (lexer->lookahead == '%') {
+          advance(s, lexer);
+          comment = lexer->lookahead == '%';
+        }
         bracket_probe_rewind(probe, line_start);
         s->col_base = base;
+        if (comment) return false;
+      } else {
+        consume_whitespace(s, lexer);
+        if (lexer->lookahead == '%') {
+          advance(s, lexer);
+          if (lexer->lookahead == '%') return false;
+          filled = true;
+        }
       }
       continue;
     }
@@ -17453,6 +17475,18 @@ static bool footnote_label_bracket_ahead(Scanner *s, TSLexer *lexer) {
   return footnote_label_scan(s, lexer, &bracket) && bracket;
 }
 
+// Whether the probe read past a `%%` that starts a comment on its line. In a
+// footnote label it takes the `]` behind it (C2-I-077).
+static bool probe_passed_comment(const BracketProbe *probe) {
+  for (uint32_t i = 2; i < probe->position; ++i) {
+    int32_t before = probe->characters.contents[i - 2].character;
+    if ((before == ' ' || before == '\t') &&
+        probe->characters.contents[i - 1].character == '%' &&
+        probe->characters.contents[i].character == '%') return true;
+  }
+  return false;
+}
+
 // Qualify an attributed span before its content branches merge. The shared
 // bracket mark remains available for links and literal bracket fallback.
 static bool parse_attributed_span_mark_begin(Scanner *s, TSLexer *lexer,
@@ -17567,7 +17601,8 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       BracketProbe probe = bracket_probe_new(s, lexer);
       uint32_t base = s->col_base;
       if (valid_symbols[FOOTNOTE_LABEL_MARK_BEGIN] && !s->caret_ordinary &&
-          !find_inline(s, INLINE_NOTE) && footnote_label_bracket_ahead(s, &probe.lexer)) {
+          !find_inline(s, INLINE_NOTE) && footnote_label_bracket_ahead(s, &probe.lexer) &&
+          !probe_passed_comment(&probe)) {
         // A footnote label runs to the next `]`, a `[` in it included
         // (C2-I-087); this mark ends the fallback reading of its `[^`.
         s->col_base = base;
@@ -17913,7 +17948,8 @@ static bool identifier_after_bracket_stays_on_one_line(Scanner *s,
   bool plain = true;
   while (!lexer->eof(lexer)) {
     if (lexer->lookahead == '\r') {
-      return closer == ']' && !plain;
+      advance(s, lexer);
+      return lexer->lookahead == '\n' || !plain;
     }
     if (lexer->lookahead == '\n' || lexer->lookahead == closer) {
       return true;
@@ -17924,7 +17960,8 @@ static bool identifier_after_bracket_stays_on_one_line(Scanner *s,
     if (lexer->lookahead == '\\') {
       advance(s, lexer);
       if (lexer->lookahead == '\r') {
-        return closer == ']' && !plain;
+        advance(s, lexer);
+        return lexer->lookahead == '\n' || !plain;
       }
       if (lexer->eof(lexer) || lexer->lookahead == '\n') {
         return true;
@@ -19458,7 +19495,8 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
 // Its sentinel cannot be mistaken for a delimiter character.
 /// Is the rest of the line one block image or one display math span, with
 /// glued attribute blocks and trailing spaces or tabs (C2-B-197, C2-B-198)?
-static bool caption_host_line_ahead(Scanner *s, TSLexer *lexer) {
+static bool caption_host_line_ahead(Scanner *s, BracketProbe *probe) {
+  TSLexer *lexer = &probe->lexer;
   if (lexer->lookahead == '!') {
     advance(s, lexer);
     if (lexer->lookahead != '[') return false;
@@ -19477,6 +19515,19 @@ static bool caption_host_line_ahead(Scanner *s, TSLexer *lexer) {
       if (lexer->lookahead == '\\') {
         advance(s, lexer);
         if (at_line_end(lexer) || lexer->eof(lexer)) return false;
+      } else if (lexer->lookahead == '`') {
+        // A closed code run hides its brackets; an unclosed one is text.
+        uint32_t width = 0;
+        while (lexer->lookahead == '`') { ++width; advance(s, lexer); }
+        uint32_t behind = probe->position;
+        uint32_t run = 0;
+        while (run != width && !at_line_end(lexer) && !lexer->eof(lexer)) {
+          run = 0;
+          while (lexer->lookahead == '`') { ++run; advance(s, lexer); }
+          if (run == 0) advance(s, lexer);
+        }
+        if (run != width) bracket_probe_rewind(probe, behind);
+        continue;
       } else if (lexer->lookahead == '[') {
         ++depth;
       } else if (lexer->lookahead == ']') {
@@ -19491,9 +19542,11 @@ static bool caption_host_line_ahead(Scanner *s, TSLexer *lexer) {
       int32_t first = lexer->lookahead;
       if (first == ']') {
         if (alt_blank || alt_first == '@' || alt_first == '^') return false;
-      } else if (first == '@' || first == '^' || first == ' ' || first == '\t') {
+      } else if (first == '@' || first == '^') {
         return false;
       }
+      while (lexer->lookahead == ' ' || lexer->lookahead == '\t') advance(s, lexer);
+      if (first != ']' && lexer->lookahead == ']') return false;
     }
     uint32_t parens = 1;
     // A tail is a destination with no whitespace, then one space and a quoted
@@ -21862,7 +21915,10 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   if (valid_symbols[CAPTION_HOST_LINE] &&
       (lexer->lookahead == '!' || lexer->lookahead == '$')) {
     mark_end(s, lexer);
-    if (caption_host_line_ahead(s, lexer)) {
+    BracketProbe probe = bracket_probe_new(s, lexer);
+    bool host_line = caption_host_line_ahead(s, &probe);
+    array_delete(&probe.characters);
+    if (host_line) {
       s->caption_gap = CAPTION_HOST_IMAGE_LINE;
       lexer->result_symbol = CAPTION_HOST_LINE;
       return true;
