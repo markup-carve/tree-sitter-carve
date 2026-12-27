@@ -1,0 +1,616 @@
+==========================================================
+C2-B-248: an attached comment block keeps the next sibling
+==========================================================
+- a
++
+%%% note
+inside
+%%%
+- b
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (fenced_comment_block
+          (comment_fence_marker_begin)
+          (comment_fence_info)
+          (content)
+          (comment_fence_marker_end))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+==========================================================
+C2-B-248: a blank line in an attached div stays in the div
+==========================================================
+- a
++
+::: note
+x
+
+y
+:::
+- b
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (div
+          (div_marker_begin)
+          (admonition_type)
+          (content
+            (paragraph)
+            (paragraph))
+          (div_marker_end))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+=====================================================
+C2-B-242: a plus in a list of an attached div is text
+=====================================================
+- a
++
+::: n
+1. x
++
+z
+:::
+- b
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (div
+          (div_marker_begin)
+          (admonition_type)
+          (content
+            (list
+              (list_item
+                (list_marker_decimal_period)
+                (list_item_content
+                  (paragraph)))))
+          (div_marker_end))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+===========================================================
+C2-B-248: an attached quote goes on past a blank quote line
+===========================================================
+- a
++
+> q
+>
+> b
+- c
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (block_quote
+          (block_quote_marker)
+          (content
+            (paragraph)
+            (block_quote_marker)
+            (block_quote_marker)
+            (paragraph)))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+=========================================================
+C2-B-246: a marker of the host's list opens a nested list
+=========================================================
+- a
++
+- b
+- c
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (list
+          (list_item
+            (list_marker_dash)
+            (list_item_content
+              (paragraph))))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+======================================================
+C2-B-246: a marker of another list opens a nested list
+======================================================
+- a
++
+1. b
+2. c
+- d
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (list
+          (list_item
+            (list_marker_decimal_period)
+            (list_item_content
+              (paragraph)))
+          (list_item
+            (list_marker_decimal_period)
+            (list_item_content
+              (paragraph))))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+=============================================
+C2-B-250: a blank line ends the attached list
+=============================================
+- a
++
+- b
+
+  c
+- d
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (list
+          (list_item
+            (list_marker_dash)
+            (list_item_content
+              (paragraph))))
+        (paragraph)))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+=========================================================
+C2-B-244: a marker-line plus takes a list of another kind
+=========================================================
+- +
+1. a
+2. b
+- c
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (list_continuation_marker)
+        (list
+          (list_item
+            (list_marker_decimal_period)
+            (list_item_content
+              (paragraph)))
+          (list_item
+            (list_marker_decimal_period)
+            (list_item_content
+              (paragraph))))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+====================================================
+C2-B-246: a marker-line plus takes a definition list
+====================================================
+- +
+:: x
+: y
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (list_continuation_marker)
+        (definition_list
+          (list_item
+            (list_marker_definition)
+            (term))
+          (list_item
+            (list_marker_description)
+            (definition)))))))
+
+============================================================
+C2-B-249: the caption of an attached table stays in the item
+============================================================
+- a
++
+| x |
+^ Price
+- b
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (table
+          (table_row
+            (table_cell))
+          (table_caption
+            (marker)
+            (content)))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+============================================================
+C2-B-249: the caption of an attached fence stays in the item
+============================================================
+- a
++
+```
+x
+```
+^ Caption
+- b
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (code_block
+          (code_block_marker_begin)
+          (code)
+          (code_block_marker_end))
+        (caption
+          (caption_marker)
+          (caption_content))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+=========================================================
+C2-B-246: an attribute line belongs to the attached table
+=========================================================
+- a
++
+{.wide}
+| x |
+| y |
+- b
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (block_attribute
+          (args
+            (class)))
+        (table
+          (table_row
+            (table_cell))
+          (table_row
+            (table_cell)))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+=====================================================
+C2-B-246: a comment line above the attached paragraph
+=====================================================
+- a
++
+%% note
+Text
+- b
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (comment_line)
+        (paragraph)))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
+
+======================================================
+C2-B-246: a quote opens in an item of an attached list
+======================================================
+- a
++
+- > c
+  > y
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (list
+          (list_item
+            (list_marker_dash)
+            (list_item_content
+              (block_quote
+                (block_quote_marker)
+                (content
+                  (paragraph
+                    (block_quote_marker)))))))))))
+
+============================================================
+C2-B-024: a mark left of a quote in an attached list is lazy
+============================================================
+- a
++
+- > c
+> ```
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (list
+          (list_item
+            (list_marker_dash)
+            (list_item_content
+              (block_quote
+                (block_quote_marker)
+                (content
+                  (paragraph))))))))))
+
+===================================================================
+C2-B-250: a line short of an attached list item ends its open fence
+===================================================================
+- a
++
+- ```
+  x
+y
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (list
+          (list_item
+            (list_marker_dash)
+            (list_item_content
+              (code_block
+                (code_block_marker_begin)
+                (code))))))))
+  (paragraph))
+
+=====================================================================
+C2-B-250: a line short of an attached list item ends its quoted fence
+=====================================================================
+- a
++
+- > ```
+  > x
+y
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (list
+          (list_item
+            (list_marker_dash)
+            (list_item_content
+              (block_quote
+                (block_quote_marker)
+                (content
+                  (code_block
+                    (code_block_marker_begin)
+                    (code
+                      (block_quote_marker)))))))))))
+  (paragraph))
+
+================================================================
+C2-B-109: an indented closer in nested quotes attached by a plus
+================================================================
+- a
++
+> > ```
+ > > x
+ > >   ```
+ > > y
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (block_quote
+          (block_quote_marker)
+          (content
+            (block_quote
+              (block_quote_marker)
+              (content
+                (code_block
+                  (code_block_marker_begin)
+                  (code
+                    (block_quote_marker)
+                    (block_quote_marker))
+                  (block_quote_marker)
+                  (block_quote_marker)
+                  (code_block_marker_end))
+                (block_quote_marker)
+                (block_quote_marker)
+                (paragraph)))))))))
+
+=================================================================
+C2-B-109: an indented closer in a quote attached to a nested item
+=================================================================
+- - b
++
+> ```
+   >  ```
+> y
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (list
+          (list_item
+            (list_marker_dash)
+            (list_item_content
+              (paragraph)
+              (list_continuation_marker)
+              (block_quote
+                (block_quote_marker)
+                (content
+                  (code_block
+                    (code_block_marker_begin)
+                    (block_quote_marker)
+                    (code_block_marker_end))
+                  (block_quote_marker)
+                  (paragraph))))))))))
+
+===================================================================
+C2-B-014: an open quoted fence ends before a last blank marked line
+===================================================================
+> ```
+> x
+>
+
+---
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (code_block
+        (code_block_marker_begin)
+        (code
+          (block_quote_marker)))
+      (block_quote_marker))))
+
+==============================================================
+C2-B-109: a fence in nested quotes attached at the item column
+==============================================================
+- a
++
+> > ```
+> >   ```
+
+---
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)
+        (list_continuation_marker)
+        (block_quote
+          (block_quote_marker)
+          (content
+            (block_quote
+              (block_quote_marker)
+              (content
+                (code_block
+                  (code_block_marker_begin)
+                  (block_quote_marker)
+                  (block_quote_marker)
+                  (code_block_marker_end))))))))))
