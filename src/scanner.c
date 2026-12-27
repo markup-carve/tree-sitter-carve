@@ -4557,7 +4557,6 @@ static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
     return false;
   }
   consume_whitespace(s, lexer);
-  uint32_t marker_col = line_column(s, lexer);
   bool ending_newline = false;
   uint8_t markers = scan_block_quote_markers(s, lexer, &ending_newline);
   Block *list = find_list(s);
@@ -4586,10 +4585,10 @@ static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
   if (div) {
     return false;
   }
-  // The quote continuation cannot take a `>` at the attachment column, so an
-  // indented closer stays code there.
+  // The quote continuation cannot take every `>` in a plus region, so only a
+  // closer at the opener's column ends a fence there.
   if (list && !list_opened_in_quote(s, list) && (s->state & STATE_LIST_CONTINUATION) &&
-      marker_col == s->continuation_col && line_column(s, lexer) != top->content_col) {
+      line_column(s, lexer) != top->content_col) {
     return false;
   }
   char fence_char = (top->data & CODE_FENCE_TILDE) ? '~' : '`';
