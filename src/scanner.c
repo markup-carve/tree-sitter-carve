@@ -11104,26 +11104,31 @@ static uint8_t next_attached_row_prefix(Scanner *s, TSLexer *lexer,
     if (peek->lookahead == ' ') peek->advance(peek, false);
     else if (peek->lookahead != '>') break;
   }
-  if (peek->lookahead == '^') {
-    peek->advance(peek, false);
-    *caption = peek->lookahead == ' ' && marker_line_has_content(s, peek);
-  }
-  unsigned pipes = 0;
-  int32_t last = 0;
-  if (prefixes == expected_prefix && (peek->lookahead == '|' || peek->lookahead == '+')) {
-    if (peek->lookahead == '+') ++pipes;
-    while (!peek->eof(peek) && !at_line_end(peek)) {
-      if (peek->lookahead == '|') ++pipes;
-      if (peek->lookahead != ' ' && peek->lookahead != '\t')
-        last = peek->lookahead;
+  bool row = false;
+  if (prefixes == expected_prefix) {
+    if (peek->lookahead == '^') {
       peek->advance(peek, false);
+      *caption = peek->lookahead == ' ' && marker_line_has_content(s, peek);
+    } else if (peek->lookahead == '+') {
+      row = scan_continuation_row(s, peek);
+    } else if (peek->lookahead == '|') {
+      unsigned pipes = 0;
+      int32_t last = 0;
+      while (!peek->eof(peek) && !at_line_end(peek)) {
+        int32_t c = peek->lookahead;
+        if (c == '|') ++pipes;
+        if (c != ' ' && c != '\t') last = c;
+        peek->advance(peek, false);
+        // An escaped pipe closes no cell (C2-B-169).
+        if (c == '\\' && !peek->eof(peek) && !at_line_end(peek)) peek->advance(peek, false);
+      }
+      row = pipes >= 2 && (last == '|' || last == '}');
     }
   }
   array_delete(&probe.characters);
   s->host_previous = host_previous;
   s->host_crossed_line = host_crossed_line;
-  return pipes >= 2 && (last == '|' || last == '}')
-      ? prefixes : UINT8_MAX;
+  return row ? prefixes : UINT8_MAX;
 }
 
 static bool caption_comment_line_ahead(Scanner *s, TSLexer *lexer);
