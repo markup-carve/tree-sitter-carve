@@ -1,0 +1,66 @@
+================================================================================
+A line of only spaces after a blank marked line ends the quote
+================================================================================
+> x
+>
+ 
+> y
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (paragraph)
+      (block_quote_marker)))
+  (block_quote
+    (block_quote_marker)
+    (content
+      (paragraph))))
+
+================================================================================
+A line of only a tab after a blank marked line ends the quote
+================================================================================
+> x
+>
+	
+> y
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (paragraph)
+      (block_quote_marker)))
+  (block_quote
+    (block_quote_marker)
+    (content
+      (paragraph))))
+
+================================================================================
+A line of only spaces after a blank marked line ends nested quotes
+================================================================================
+> > x
+> >
+  
+> y
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (block_quote
+        (block_quote_marker)
+        (content
+          (paragraph)
+          (block_quote_marker)
+          (block_quote_marker)))))
+  (block_quote
+    (block_quote_marker)
+    (content
+      (paragraph))))
