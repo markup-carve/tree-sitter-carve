@@ -1902,21 +1902,6 @@ static Block *indenting_container(Scanner *s) {
   return NULL;
 }
 
-static bool has_surplus_indent(Scanner *s) {
-  // An attached block uses the column selected by its marker.
-  if (s->state & STATE_LIST_CONTINUATION) {
-    return s->indent > s->continuation_col;
-  }
-  Block *b = indenting_container(s);
-  if (b && b->type == FOOTNOTE && (b->flags & BLOCK_FLAG_FOOTNOTE_ATTACHED)) {
-    return s->indent > 0;
-  }
-  if (b) {
-    return b->content_col != 0 && s->indent > b->content_col;
-  }
-  return s->indent > 0;
-}
-
 static uint8_t count_blocks(Scanner *s, BlockType type);
 
 static bool has_extra_indent(Scanner *s) {
@@ -2014,7 +1999,7 @@ static uint8_t count_blocks(Scanner *s, BlockType type) {
 /// while a column-3 one ends it.
 ///
 /// A container whose content column was never recorded reads 0 and gets no
-/// opinion here, exactly as in `has_surplus_indent`.
+/// opinion here, exactly as in `has_extra_indent`.
 static bool escapes_open_block_quote(Scanner *s, uint32_t column) {
   int i = s->open_blocks->size - 1;
   while (i >= 0 && (*array_get(s->open_blocks, i))->type != BLOCK_QUOTE) {
@@ -2034,7 +2019,7 @@ static bool escapes_open_block_quote(Scanner *s, uint32_t column) {
       // A list keeps its content column in a field of its own, because `data`
       // is the marker's column plus one and cannot tell `- ` from `1. `. A
       // container opened before that field existed reads 0 and gets no opinion,
-      // exactly as in `has_surplus_indent`.
+      // exactly as in `has_extra_indent`.
       return b->content_col != 0 && column == b->content_col;
     }
     if (b->type == FOOTNOTE || b->type == TABLE_CAPTION) {
@@ -3293,8 +3278,7 @@ static bool parse_verbatim_content(Scanner *s, TSLexer *lexer, bool end_valid,
 static const uint16_t CODE_FENCE_TILDE = 0x8000;
 
 static bool code_fence_run_matches_open_block(Scanner *s, uint16_t width,
-                                               char fence_char,
-                                               uint32_t column) {
+                                               char fence_char) {
   Block *top = peek_block(s);
   if (!top || top->type != CODE_BLOCK) {
     return false;
@@ -3304,34 +3288,7 @@ static bool code_fence_run_matches_open_block(Scanner *s, uint16_t width,
   if (s->state & STATE_FENCE_OWNS_BODY) {
     return false;
   }
-  // COLUMN-EXACT DELIMITERS (grammar.ebnf, PART 2, normative). A closer sits
-  // at its container's content column, and "a closing run indented PAST its
-  // opener is not a delimiter but code content -- which is exactly what lets an
-  // indented ``` line appear as sample text inside a fence".
-  //
-  // Without this the run closed the block wherever it sat, so
-  //
-  //     ```
-  //       ```
-  //     *b*
-  //     ```
-  //
-  // ended at the INDENTED run and everything under it was live prose - the
-  // shape every document that writes about Carve in Carve is made of. The
-  // opener is guarded by `has_extra_indent` at the call site; the closer is the
-  // other half of the same rule, and it is `has_surplus_indent` because the
-  // question here is indentation PAST the margin rather than short of it.
-  // A fence opened past that margin closes at its own authored column or at
-  // the enclosing item's content column when the closer leaves the child.
-  Block *owner = find_list(s);
-  bool owner_closer = owner && count_blocks(s, BLOCK_QUOTE) == 0 &&
-      owner->content_col != 0 && top->content_col > owner->content_col &&
-      column == owner->content_col;
-  if (has_surplus_indent(s) &&
-      !(top->content_col != 0 && column == top->content_col) &&
-      !owner_closer) {
-    return false;
-  }
+  // The closer's own column is no test (C2-B-109).
   bool opened_with_tilde = (top->data & CODE_FENCE_TILDE) != 0;
   return opened_with_tilde == (fence_char == '~') &&
          (top->data & CODE_FENCE_WIDTH) <= width;
@@ -4625,7 +4582,7 @@ static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
     s->state |= STATE_QUOTED_LINE_SHORT_OF_ITEM;
     return false;
   }
-  if (div || line_column(s, lexer) != top->content_col) {
+  if (div) {
     return false;
   }
   char fence_char = (top->data & CODE_FENCE_TILDE) ? '~' : '`';
@@ -4731,7 +4688,7 @@ static bool parse_code_fence(Scanner *s, TSLexer *lexer,
     // duplicate check was a clause no mutation could break. This is the same
     // collapse #104 made for the colon fence's opener and peek.
     if ((valid_symbols[CODE_BLOCK_END] || valid_symbols[BLOCK_CLOSE]) &&
-        code_fence_run_matches_open_block(s, width, fence_char, fence_col)) {
+        code_fence_run_matches_open_block(s, width, fence_char)) {
       // CODE_BLOCK_END spans the run, so pin it BEFORE the tail peek advances
       // the lexer; BLOCK_CLOSE is zero width and keeps the scan-entry mark.
       if (valid_symbols[CODE_BLOCK_END]) {
@@ -5223,7 +5180,7 @@ static void output_block_quote_continuation(Scanner *s, TSLexer *lexer,
 ///     marker rather than a quote opening on the item's marker.
 ///
 /// A container whose content column was never recorded reads 0 and gets no
-/// opinion, exactly as in `has_surplus_indent`; the first two conditions still
+/// opinion, exactly as in `has_extra_indent`; the first two conditions still
 /// have to hold.
 ///
 /// The quote's content column is the marker plus its single separator space - a
