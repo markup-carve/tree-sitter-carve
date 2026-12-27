@@ -1093,6 +1093,9 @@ static const uint16_t STATE_MULTILINE_IDENTIFIER = 1 << 8;
 // quote(s). Read at the newline because deciding at the next line's start would
 // consume its `>` markers, and a code line needs them as its own tokens.
 static const uint16_t STATE_QUOTED_FENCE_CLOSER = 1 << 9;
+// The next line is a blank marked line, and the one after it closes the open
+// quoted code fence.
+static const uint16_t STATE_BLANK_BEFORE_QUOTED_CLOSER = 1 << 4;
 // The line after this newline is marked at the fence's quote depth but short
 // of the quoted list item's content column: it ends the fence and the item.
 static const uint16_t STATE_QUOTED_LINE_SHORT_OF_ITEM = 1 << 10;
@@ -4634,7 +4637,19 @@ static VerbatimRunEnd read_verbatim_run(Scanner *s, TSLexer *lexer, uint8_t widt
   return end;
 }
 
-static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
+static bool scan_quoted_code_fence_line(Scanner *s, TSLexer *lexer,
+                                        bool past_blank);
+
+/// The newline after a blank marked line announces a closer, so that line's
+/// marker token leaves the newline to the code.
+static void note_closer_past_blank_line(Scanner *s, TSLexer *lexer) {
+  uint16_t state = s->state;
+  bool closer = scan_quoted_code_fence_line(s, lexer, true);
+  s->state = closer ? state | STATE_BLANK_BEFORE_QUOTED_CLOSER : state;
+}
+
+static bool scan_quoted_code_fence_line(Scanner *s, TSLexer *lexer,
+                                        bool past_blank) {
   Block *top = peek_block(s);
   uint8_t quotes = count_blocks(s, BLOCK_QUOTE);
   // A div with no paragraph open ends at a short line too (#411); only the
@@ -4654,6 +4669,9 @@ static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
       list_opened_in_quote(s, list) && markers + 1 == quotes &&
       list->content_col == s->continuation_col;
   if ((markers != quotes && !attached_prefix) || ending_newline) {
+    if (markers == quotes && !div && !past_blank) {
+      note_closer_past_blank_line(s, lexer);
+    }
     if (markers != quotes && list && list_opened_in_quote(s, list)) {
       s->state |= STATE_QUOTED_LINE_SHORT_OF_ITEM;
     }
@@ -4672,10 +4690,19 @@ static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
   if (div) {
     return false;
   }
+  if (!past_blank && at_line_end(lexer)) {
+    consume_line_end(s, lexer);
+    note_closer_past_blank_line(s, lexer);
+    return false;
+  }
   char fence_char = (top->data & CODE_FENCE_TILDE) ? '~' : '`';
   uint16_t width = consume_fence_run(s, lexer, fence_char);
   return width >= (top->data & CODE_FENCE_WIDTH) &&
          code_fence_closer_tail_is_blank(s, lexer);
+}
+
+static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
+  return scan_quoted_code_fence_line(s, lexer, false);
 }
 
 /// The quoted closer the newline before it announced: `_block_close` first,
@@ -5363,6 +5390,17 @@ static bool parse_block_quote(Scanner *s, TSLexer *lexer,
   // A valid marker is a '> ' or '>\n'.
   bool marker_at_owner = quote_marker_at_column(
       s, s->block_quote_level + 1, marker_start_col, inside_paragraph);
+  Block *open_code = peek_block(s);
+  if ((s->state & STATE_BLANK_BEFORE_QUOTED_CLOSER) && marker_at_owner &&
+      lexer->lookahead == '>' && valid_symbols[BLOCK_QUOTE_CONTINUATION] &&
+      open_code && open_code->type == CODE_BLOCK &&
+      count_blocks(s, BLOCK_QUOTE) == s->block_quote_level + 1) {
+    advance(s, lexer);
+    if (lexer->lookahead == ' ') advance(s, lexer);
+    mark_end(s, lexer);
+    output_block_quote_continuation(s, lexer, s->block_quote_level + 1, false);
+    return true;
+  }
   bool has_marker = marker_at_owner && !s->colon_run_declined &&
       scan_block_quote_marker(s, lexer, &ending_newline);
   // A blank marked line that ends the input holds no code: the open fence
@@ -5828,6 +5866,7 @@ static bool parse_block_quote(Scanner *s, TSLexer *lexer,
         s->block_quote_level = next_markers;
         return true;
       }
+      s->state &= ~STATE_BLANK_BEFORE_QUOTED_CLOSER;
       scan_quoted_code_fence_closer(s, lexer);
     }
     output_block_quote_continuation(s, lexer, marker_count, ending_newline);
@@ -14400,7 +14439,9 @@ static bool parse_newline(Scanner *s, TSLexer *lexer,
   // Prefer NEWLINE_INLINE for newlines in inline context.
   // When they're no longer accepted, this marks the end of a paragraph
   // and a regular NEWLINE (or EOF_OR_NEWLINE) can be emitted.
+  // A line of only spaces is blank, so it starts no paragraph.
   if (valid_symbols[NEWLINE_INLINE] &&
+      !(s->line_blank && valid_symbols[NEWLINE]) &&
       emit_paragraph_newline(s, lexer, valid_symbols, newline_column)) {
     return true;
   }
@@ -14417,7 +14458,8 @@ static bool parse_newline(Scanner *s, TSLexer *lexer,
   // which is where the §12 absorption stops - see `parse_close_paragraph`.
   if (valid_symbols[NEWLINE]) {
     // The token end is pinned, so reading the next line here is free.
-    s->state &= ~(STATE_QUOTED_FENCE_CLOSER | STATE_QUOTED_LINE_SHORT_OF_ITEM);
+    s->state &= ~(STATE_QUOTED_FENCE_CLOSER | STATE_QUOTED_LINE_SHORT_OF_ITEM |
+                  STATE_BLANK_BEFORE_QUOTED_CLOSER);
     // A blank line with no marker, spaces or not, ended the quote and its fence.
     if (newline_column != 0 && (s->block_quote_level || !s->line_blank) &&
         scan_quoted_code_fence_closer(s, lexer)) {

@@ -1,0 +1,237 @@
+================================================================================
+A quoted fence closes after a blank marked line
+================================================================================
+> ```
+> a
+>
+> ```
+> y
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (code_block
+        (code_block_marker_begin)
+        (code
+          (block_quote_marker)
+          (block_quote_marker))
+        (block_quote_marker)
+        (code_block_marker_end))
+      (block_quote_marker)
+      (paragraph))))
+
+================================================================================
+Only blank marked lines stand before the closer
+================================================================================
+> ```
+>
+>  
+> ```
+> # H
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (code_block
+        (code_block_marker_begin)
+        (code
+          (block_quote_marker)
+          (block_quote_marker))
+        (block_quote_marker)
+        (code_block_marker_end))
+      (block_quote_marker)
+      (heading
+        (marker)
+        (content)))))
+
+================================================================================
+A blank marked line inside the code is not the last one
+================================================================================
+> ```
+> a
+>
+> b
+>
+> ```
+> y
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (code_block
+        (code_block_marker_begin)
+        (code
+          (block_quote_marker)
+          (block_quote_marker)
+          (block_quote_marker)
+          (block_quote_marker))
+        (block_quote_marker)
+        (code_block_marker_end))
+      (block_quote_marker)
+      (paragraph))))
+
+================================================================================
+A nested quote's fence closes after its blank marked line
+================================================================================
+> > ```
+> > a
+> >
+> > ```
+> > y
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (block_quote
+        (block_quote_marker)
+        (content
+          (code_block
+            (code_block_marker_begin)
+            (code
+              (block_quote_marker)
+              (block_quote_marker)
+              (block_quote_marker)
+              (block_quote_marker))
+            (block_quote_marker)
+            (block_quote_marker)
+            (code_block_marker_end))
+          (block_quote_marker)
+          (block_quote_marker)
+          (paragraph))))))
+
+================================================================================
+A quoted item's fence closes after a blank marked line
+================================================================================
+> - ```
+>   a
+>
+>   ```
+>   y
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (list
+        (list_item
+          (list_marker_dash)
+          (list_item_content
+            (code_block
+              (code_block_marker_begin)
+              (code
+                (block_quote_marker)
+                (block_quote_marker))
+              (block_quote_marker)
+              (code_block_marker_end))
+            (block_quote_marker)
+            (paragraph)))))))
+
+================================================================================
+A quoted raw block closes after a blank marked line
+================================================================================
+> ```=html
+> <b>
+>
+> ```
+> y
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (raw_block
+        (raw_block_marker_begin)
+        (raw_block_info
+          (language_marker)
+          (language))
+        (content
+          (block_quote_marker)
+          (block_quote_marker))
+        (block_quote_marker)
+        (raw_block_marker_end))
+      (block_quote_marker)
+      (paragraph))))
+
+================================================================================
+A quoted fence with no closer keeps its blank marked line
+================================================================================
+> ```
+> a
+>
+> b
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (code_block
+        (code_block_marker_begin)
+        (code
+          (block_quote_marker)
+          (block_quote_marker)
+          (block_quote_marker))))))
+
+================================================================================
+A line of only spaces after a quoted fence ends the quote
+================================================================================
+> ```
+> a
+> ```
+ 
+> y
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (code_block
+        (code_block_marker_begin)
+        (code
+          (block_quote_marker))
+        (block_quote_marker)
+        (code_block_marker_end))))
+  (block_quote
+    (block_quote_marker)
+    (content
+      (paragraph))))
+
+================================================================================
+A line of only spaces after a quoted heading ends the quote
+================================================================================
+> # h
+ 
+> y
+
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (heading
+        (marker)
+        (content))))
+  (block_quote
+    (block_quote_marker)
+    (content
+      (paragraph))))
