@@ -19,7 +19,7 @@ should parse to.
 npm run check-formatted        # grammar.js is prettier-formatted
 npm run test:parser-warnings   # generated tables compile without -Woverflow
 npm run test:final-terminator  # a missing final newline changes no tree
-npm run test:editor-queries    # editor query captures and ranges
+npm run test:editor-queries    # query captures and ranges, and every query loads in Node
 npm run test:marker-separators # marker runs stay out of content
 npm run test:nesting-depth     # deep nesting through the Node binding
 npm run test:binding-parity    # Node binding and CLI agree over the corpus

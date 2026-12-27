@@ -51,6 +51,34 @@ A few inputs parse differently from the reference engine:
   itself (C2-I-051). The closer probes that keep long paragraphs linear store
   one answer per delimiter kind, and nesting needs one per depth.
 
+## Node use
+
+The package works with the `tree-sitter` npm package. `querySource(name)` returns
+the source of a query from the `queries/` directory: `context`, `folds`,
+`highlights`, `indents`, `injections`, `locals`, `tags` or `textobjects`.
+
+```js
+const Parser = require("tree-sitter");
+const Carve = require("tree-sitter-carve");
+
+const parser = new Parser();
+parser.setLanguage(Carve);
+const tree = parser.parse("= Hello\n");
+
+const highlights = new Parser.Query(Carve, Carve.querySource("highlights"));
+for (const { name, node } of highlights.captures(tree.rootNode)) {
+  console.log(name, node.text);
+}
+```
+
+Use `querySource` instead of reading the `.scm` files: some of them contain the
+editor directive `#offset!`, which `tree-sitter` for Node refuses to load. The
+function turns it into a property of the match or capture. For
+`(#offset! @injection.language 0 2 0 -1)`, `setProperties` has the key
+`offset.injection.language` with the value `"0 2 0 -1"`: start row, start column,
+end row and end column, each relative to the node. The node keeps its full range,
+so apply the numbers where you need the narrower one.
+
 ## Browser use
 
 Each release ships `tree-sitter-carve.wasm` in the npm package and as a GitHub

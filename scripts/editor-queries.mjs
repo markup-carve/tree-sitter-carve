@@ -7,9 +7,7 @@ const require = createRequire(import.meta.url);
 const language = require('../bindings/node');
 const parser = new Parser();
 parser.setLanguage(language);
-const query = name => new Parser.Query(language,
-  readFileSync(new URL(`../queries/${name}.scm`, import.meta.url), 'utf8')
-    .replace(/\(#offset![^)]*\)/g, ''));
+const query = name => new Parser.Query(language, language.querySource(name));
 const fold = query('folds'), objects = query('textobjects'), context = query('context');
 const tags = query('tags');
 
@@ -105,4 +103,19 @@ for (const name of readdirSync(new URL('../queries/', import.meta.url))) {
       `${name}: #match? "${pattern}" has a bare = that Neovim reads as a quantifier`);
   }
 }
+// Every shipped query loads in Node, and no `#offset!` is lost on the way.
+const shipped = readdirSync(new URL('../queries/', import.meta.url)).map(f => f.replace(/\.scm$/, ''));
+const types = readFileSync(new URL('../bindings/node/index.d.ts', import.meta.url), 'utf8');
+assert.deepEqual([...types.matchAll(/^  \| "(\w+)"/gm)].map(m => m[1]), shipped.sort());
+for (const name of shipped) {
+  const source = readFileSync(new URL(`../queries/${name}.scm`, import.meta.url), 'utf8');
+  const offsets = query(name).setProperties.flatMap(p => Object.keys(p ?? {}))
+    .filter(key => key.startsWith('offset.'));
+  assert.equal(offsets.length, source.split('#offset!').length - 1, `${name}: offsets`);
+}
+const raw = query('injections').matches(parser.parse('`<br>`{=html}\n').rootNode)
+  .find(m => m.captures.some(c => c.node.type === 'raw_inline_attribute'));
+assert.equal(raw.setProperties['offset.injection.language'], '0 2 0 -1');
+assert.equal(raw.captures.find(c => c.name === 'injection.language').node.text.slice(2, -1), 'html');
+assert.throws(() => language.querySource('../package'), RangeError);
 console.log('Editor query captures cover folds, definition bodies, comments, extensions, context and tags.');
