@@ -4557,6 +4557,7 @@ static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
     return false;
   }
   consume_whitespace(s, lexer);
+  uint32_t marker_col = line_column(s, lexer);
   bool ending_newline = false;
   uint8_t markers = scan_block_quote_markers(s, lexer, &ending_newline);
   Block *list = find_list(s);
@@ -4585,10 +4586,10 @@ static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
   if (div) {
     return false;
   }
-  // The quote continuation cannot take the `>` of a quote attached at column 0,
-  // so an indented closer stays code there.
+  // The quote continuation cannot take a `>` at the attachment column, so an
+  // indented closer stays code there.
   if (list && !list_opened_in_quote(s, list) && (s->state & STATE_LIST_CONTINUATION) &&
-      line_column(s, lexer) != top->content_col) {
+      marker_col == s->continuation_col && line_column(s, lexer) != top->content_col) {
     return false;
   }
   char fence_char = (top->data & CODE_FENCE_TILDE) ? '~' : '`';
@@ -18514,7 +18515,10 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
       while (!at_space && !lexer->eof(lexer) && !at_line_end(lexer) &&
              lexer->lookahead != ' ' && lexer->lookahead != '\t' && lexer->lookahead != '<') {
         autolink = autolink || lexer->lookahead == '@' || lexer->lookahead == ':';
-        if (autolink && lexer->lookahead == '>') return -1;
+        if (lexer->lookahead == '>') {
+          if (autolink) return -1;
+          break;
+        }
         advance(s, lexer);
       }
       tree_sitter_carve_external_scanner_deserialize(s, s->entry_state, s->entry_length);
