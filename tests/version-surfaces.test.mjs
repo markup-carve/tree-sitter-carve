@@ -67,3 +67,14 @@ test('a tracked file declaring the version with no reader fails', () => {
     assert.equal(r.status, 1);
     assert.match(r.stdout, /bindings\/setup\.cfg:2 declares the package version but no reader compares it/);
 });
+
+const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
+
+test('optional peers name declared peers', () => {
+    for (const name of Object.keys(pkg.peerDependenciesMeta)) assert.ok(name in pkg.peerDependencies, name);
+});
+
+test('make regenerates the parser as npm does', () => {
+    const args = pkg.scripts.generate.replace(/^tree-sitter /, '');
+    assert.ok(readFileSync(join(repo, 'Makefile'), 'utf8').includes(`\t$(TS) ${args}\n`));
+});

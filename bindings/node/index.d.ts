@@ -20,7 +20,8 @@ type NodeInfo =
 
 type Language = {
   name: string;
-  language: unknown;
+  // `any`, because the optional `tree-sitter` peer types this handle itself.
+  language: any;
   nodeTypeInfo: NodeInfo[];
 };
 
