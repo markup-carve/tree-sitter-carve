@@ -11120,7 +11120,8 @@ static uint8_t next_attached_row_prefix(Scanner *s, TSLexer *lexer,
         if (c != ' ' && c != '\t') last = c;
         peek->advance(peek, false);
         // An escaped pipe closes no cell (C2-B-169).
-        if (c == '\\' && !peek->eof(peek) && !at_line_end(peek)) peek->advance(peek, false);
+        if (c == '\\' && (peek->lookahead == '|' || peek->lookahead == '\\'))
+          peek->advance(peek, false);
       }
       row = pipes >= 2 && (last == '|' || last == '}');
     }
