@@ -4585,6 +4585,12 @@ static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
   if (div) {
     return false;
   }
+  // The quote continuation cannot take the `>` of a quote attached at column 0,
+  // so an indented closer stays code there.
+  if (list && quote && !list_opened_in_quote(s, list) && quote->content_col <= list->content_col &&
+      line_column(s, lexer) != top->content_col) {
+    return false;
+  }
   char fence_char = (top->data & CODE_FENCE_TILDE) ? '~' : '`';
   uint16_t width = consume_fence_run(s, lexer, fence_char);
   return width >= (top->data & CODE_FENCE_WIDTH) &&
@@ -14180,7 +14186,8 @@ static bool parse_newline(Scanner *s, TSLexer *lexer,
   if (valid_symbols[NEWLINE]) {
     // The token end is pinned, so reading the next line here is free.
     s->state &= ~(STATE_QUOTED_FENCE_CLOSER | STATE_QUOTED_LINE_SHORT_OF_ITEM);
-    if (scan_quoted_code_fence_closer(s, lexer)) {
+    // A blank line with no marker ended the quote, and its fence with it.
+    if (newline_column != 0 && scan_quoted_code_fence_closer(s, lexer)) {
       s->state |= STATE_QUOTED_FENCE_CLOSER;
     } else if (s->caption_gap == CAPTION_HOST_THIS_LINE) {
       s->caption_comment_ahead = caption_comment_line_ahead(s, lexer);
@@ -18488,10 +18495,11 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
     // themselves; leaving the characters alone keeps every token they can be
     // part of (a glued mention, a tag, a keyword) reachable.
     //
-    // Except a long word that ends at whitespace or at punctuation that glues
-    // to no word, and holds no keyword: no such token can start inside it, and declining makes this reader and the
-    // internal lexer each reread the rest of the word at every character. It
-    // is taken whole, with the state this call started from.
+    // Except a long word that ends at whitespace, or at punctuation that glues
+    // to no word where no `>` can close an autolink around both, and holds no
+    // keyword: no such token can start inside it, and declining makes this
+    // reader and the internal lexer each reread the rest of the word at every
+    // character. It is taken whole, with the state this call started from.
     bool at_space = word_end == ' ' || word_end == '\t' || word_end == '\r' ||
                     word_end == '\n' || (word_end == 0 && lexer->eof(lexer));
     bool at_punctuation = word_end == '.' || word_end == ';' || word_end == '?' ||
@@ -18500,8 +18508,13 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
                           word_end == '\'' || word_end == '&' || word_end == '%';
     if (s->advances - run_start >= LONG_WORD && !keyword && seed_prev == 0 &&
         replay_count == 0 && (at_space || at_punctuation)) {
-      tree_sitter_carve_external_scanner_deserialize(s, s->entry_state, s->entry_length);
       mark_end(s, lexer);
+      while (!at_space && !lexer->eof(lexer) && !at_line_end(lexer) &&
+             lexer->lookahead != ' ' && lexer->lookahead != '\t' && lexer->lookahead != '<') {
+        if (lexer->lookahead == '>') return -1;
+        advance(s, lexer);
+      }
+      tree_sitter_carve_external_scanner_deserialize(s, s->entry_state, s->entry_length);
       lexer->result_symbol = LITERAL_RUN;
       return 1;
     }
