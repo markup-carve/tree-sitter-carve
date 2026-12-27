@@ -254,7 +254,7 @@ C2-I-087: a label with a bracket before an unfinished parenthesis
 =========================================================================
 C2-I-087: the bracket of a blank footnote label closes the link around it
 =========================================================================
-[a [^ ](u) b](v)
+[a [^ ](u) *b*](v)
 
 ---
 
@@ -262,7 +262,11 @@ C2-I-087: the bracket of a blank footnote label closes the link around it
   (paragraph
     (inline_link
       (link_text)
-      (inline_link_destination))))
+      (inline_link_destination))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))
 
 =========================================================================
 C2-I-087: the bracket of a blank footnote label closes the span around it
@@ -278,3 +282,17 @@ C2-I-087: the bracket of a blank footnote label closes the span around it
       (inline_attribute
         (args
           (class))))))
+
+=======================================================================
+C2-I-087: a footnote label before a destination inside literal brackets
+=======================================================================
+[a [^*x*](u)]
+
+---
+
+(document
+  (paragraph
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end))))

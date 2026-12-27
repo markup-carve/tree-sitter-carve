@@ -17632,15 +17632,20 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       bracket_probe_rewind(&probe, 0);
       s->col_base = base;
       bool balanced = probe_square_bracket_lookahead_states(s, &probe, top);
-      array_delete(&probe.characters);
-      // Behind `[^` no link text or span starts (C2-I-087).
-      // The `]` of a blank label then closes the bracket around it.
-      blank_label = balanced && valid_symbols[FOOTNOTE_LABEL_MARK_BEGIN] &&
-          (s->state & (STATE_BRACKET_STARTS_SPAN | STATE_BRACKET_STARTS_INLINE_LINK));
-      if (blank_label) {
+      // Behind `[^` no link text or span starts (C2-I-087). The `]` of a blank
+      // label then closes the bracket around it.
+      if (valid_symbols[FOOTNOTE_LABEL_MARK_BEGIN]) {
+        blank_label = balanced &&
+            (s->state & (STATE_BRACKET_STARTS_SPAN | STATE_BRACKET_STARTS_INLINE_LINK));
+        for (uint32_t i = 0; blank_label && i < probe.characters.size; ++i) {
+          int32_t c = probe.characters.contents[i].character;
+          if (c == ']') break;
+          blank_label = c == ' ' || c == '\t' || c == '\r' || c == '\n';
+        }
         s->state &= ~(STATE_BRACKET_STARTS_SPAN | STATE_BRACKET_STARTS_INLINE_LINK);
-        balanced = false;
+        if (blank_label) balanced = false;
       }
+      array_delete(&probe.characters);
       if (balanced && (s->state & (STATE_BRACKET_STARTS_SPAN | STATE_BRACKET_STARTS_INLINE_LINK))) {
         push_inline_flagged(s, SQUARE_BRACKET_SPAN, 0, INLINE_BRACED);
         lexer->result_symbol = token;
