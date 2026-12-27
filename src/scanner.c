@@ -14446,8 +14446,7 @@ static bool parse_newline(Scanner *s, TSLexer *lexer,
   // When they're no longer accepted, this marks the end of a paragraph
   // and a regular NEWLINE (or EOF_OR_NEWLINE) can be emitted.
   // A line of only spaces is blank, so it starts no paragraph.
-  if (valid_symbols[NEWLINE_INLINE] &&
-      !(s->line_blank && valid_symbols[NEWLINE]) &&
+  if (valid_symbols[NEWLINE_INLINE] && !s->line_blank &&
       emit_paragraph_newline(s, lexer, valid_symbols, newline_column)) {
     return true;
   }
