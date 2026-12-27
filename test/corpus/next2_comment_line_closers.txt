@@ -1,0 +1,200 @@
+================================================================================
+A closer in a comment line closes nothing, and the next heading stays
+================================================================================
+*[a
+%% ]*
+
+*a
+%%*
+
+/[^a[b
+%% ]/
+
+# End
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (comment_line))
+  (paragraph
+    (comment_line))
+  (paragraph
+    (comment_line))
+  (section
+    (heading
+      (marker)
+      (content))))
+
+================================================================================
+The span stays open past a comment line
+================================================================================
+*x
+%% a* b
+c*
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (comment_line))
+      (strong_end))))
+
+================================================================================
+A blank line of spaces ends a quoted fence, and the next quote opens its own
+================================================================================
+> ```
+ 
+>   ```
+> y
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (code_block
+        (code_block_marker_begin)
+        (code))))
+  (block_quote
+    (block_quote_marker)
+    (content
+      (code_block
+        (code_block_marker_begin)
+        (code
+          (block_quote_marker))))))
+
+================================================================================
+A tab before the marker of a quoted fence line hides no closer
+================================================================================
+> ```
+	> x
+> ```
+> y
+--------------------------------------------------------------------------------
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (code_block
+        (code_block_marker_begin)
+        (code
+          (block_quote_marker))
+        (block_quote_marker)
+        (code_block_marker_end))
+      (block_quote_marker)
+      (paragraph))))
+
+================================================================================
+Percent signs behind a braced comment or in a line block hide no closer
+================================================================================
+*a
+{% note %}%% b*
+
+::: |
+*a
+%% b* [x](u)
+:::
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (braced_comment
+          (content)))
+      (strong_end)))
+  (div
+    (div_marker_begin)
+    (line_block_marker)
+    (content
+      (paragraph
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))
+        (inline_link
+          (link_text)
+          (inline_link_destination))))
+    (div_marker_end)))
+
+================================================================================
+A link tail behind text that only looks like a note keeps its mark
+================================================================================
+*a ^{%x%}[b](url*)
+
+*a ^[ ](url*)
+
+^[*a ^[b](t*) c]
+
+/a *b \// c* d/
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (braced_comment
+      (content))
+    (inline_link
+      (link_text)
+      (inline_link_destination)))
+  (paragraph
+    (inline_link
+      (link_text)
+      (inline_link_destination)))
+  (paragraph
+    (inline_note
+      (content
+        (inline_link
+          (link_text)
+          (inline_link_destination)))))
+  (paragraph
+    (emphasis
+      (emphasis_begin)
+      (content
+        (backslash_escape))
+      (emphasis_end))))
+
+================================================================================
+Other marks in a comment line do not hide the closer behind it
+================================================================================
+*a
+%% x* [
+b*](u)
+
+*a
+>%% b*
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (comment_line))
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))
+
+================================================================================
+A closer behind percent signs glued to a braced comment still closes
+================================================================================
+*a
+%% b*
+x {%note%}%% y*
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (comment_line)
+        (braced_comment
+          (content)))
+      (strong_end))))

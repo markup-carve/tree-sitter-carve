@@ -14414,8 +14414,9 @@ static bool parse_newline(Scanner *s, TSLexer *lexer,
   if (valid_symbols[NEWLINE]) {
     // The token end is pinned, so reading the next line here is free.
     s->state &= ~(STATE_QUOTED_FENCE_CLOSER | STATE_QUOTED_LINE_SHORT_OF_ITEM);
-    // A blank line with no marker ended the quote, and its fence with it.
-    if (newline_column != 0 && scan_quoted_code_fence_closer(s, lexer)) {
+    // A blank line with no marker, spaces or not, ended the quote and its fence.
+    if (newline_column != 0 && (s->block_quote_level || !s->line_blank) &&
+        scan_quoted_code_fence_closer(s, lexer)) {
       s->state |= STATE_QUOTED_FENCE_CLOSER;
     } else if (s->caption_gap == CAPTION_HOST_THIS_LINE) {
       s->caption_comment_ahead = caption_comment_line_ahead(s, lexer);
@@ -16659,8 +16660,26 @@ static void skipped_opaque_run(Scanner *s, BracketProbe *probe, uint32_t start, 
   }
 }
 
-static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, char bare,
-                                             bool *combined_literal) {
+// How far the second read of `probe_bare_closer_skips_brackets` goes.
+#define COMMENT_CLOSER_REACH 4096
+
+// The probed character at `at` stands on a comment-only line below the opener.
+static bool probe_on_comment_line(Scanner *s, const BracketProbe *probe, uint32_t at) {
+  const BracketProbeCharacter *text = probe->characters.contents;
+  uint32_t line = at;
+  while (line > 0 && text[line - 1].character != '\n' && text[line - 1].character != '\r') --line;
+  if (line == 0 || line_block_body(s)) return false;
+  while (line < at && (text[line].character == ' ' || text[line].character == '\t' ||
+                       (text[line].character == '>' && line + 1 < at &&
+                        text[line + 1].character == ' '))) ++line;
+  return line + 2 <= at && text[line].character == '%' && text[line + 1].character == '%' &&
+         text[line + 2].character != '%';
+}
+
+// `limit` 0 reads as the tokens are read and leaves the closer's index in
+// `closer_at`. Otherwise the read passes whole comment lines, up to `limit`.
+static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
+                                   bool *combined_literal, uint32_t limit, uint32_t *closer_at) {
   TSLexer *lexer = &probe->lexer;
   // A slash emphasis may start with either a literal star or a real strong
   // span. Decide that on its own branch, before its slash closer.
@@ -16682,6 +16701,7 @@ static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, ch
   bool in_row = find_block(s, TABLE_ROW) != NULL;
   bool in_bracket = find_inline(s, LITERAL_BRACKET) || find_inline(s, SQUARE_BRACKET_SPAN) || find_inline(s, INLINE_NOTE) || find_inline(s, EXTENSION);
   while (!lexer->eof(lexer)) {
+    if (limit && probe->position > limit) return false;
     if (at_line_end(lexer)) {
       Block *host = peek_block(s);
       if (in_row ||
@@ -16758,12 +16778,32 @@ static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, ch
       ++characters;
       continue;
     }
-    if (c == '%' && (previous == ' ' || previous == '\t')) {
+    if (limit && c == '%' && previous == '\n') {
+      uint32_t start = probe->position;
+      uint32_t base = s->col_base;
+      while (!lexer->eof(lexer) && !at_line_end(lexer)) {
+        if (probe->position > limit) return false;
+        advance(s, lexer);
+      }
+      if (probe_on_comment_line(s, probe, probe->position)) {
+        previous = ' ';
+        continue;
+      }
+      bracket_probe_rewind(probe, start);
+      s->col_base = base;
+    }
+    // `previous` looks through a braced comment, which starts no line comment;
+    // the second read asks the source itself.
+    if (c == '%' && (previous == ' ' || previous == '\t') &&
+        (!limit || iswspace_ascii(probe->characters.contents[probe->position - 1].character))) {
       advance(s, lexer);
       // A line comment takes the rest of its line, closers included, and the
       // span stays open past it (C2-I-024).
       if (lexer->lookahead == '%') {
-        while (!lexer->eof(lexer) && !at_line_end(lexer)) advance(s, lexer);
+        while (!lexer->eof(lexer) && !at_line_end(lexer)) {
+          if (limit && probe->position > limit) return false;
+          advance(s, lexer);
+        }
         previous = ' ';
         continue;
       }
@@ -16781,6 +16821,7 @@ static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, ch
         advance(s, lexer);
         bool closed = false;
         while (!lexer->eof(lexer)) {
+          if (limit && probe->position > limit) return false;
           Block *host = peek_block(s);
           if (at_line_end(lexer) && ((host && (host->type == HEADING || disallow_newline(host)))))
             break;
@@ -16918,6 +16959,7 @@ static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, ch
     if (c == (int32_t)(unsigned char)bare &&
         (previous != 0 && previous != ' ' && previous != '\t' && previous != '\n')) {
       advance(s, lexer);
+      uint32_t at = probe->position - 1;
       // A mark of a bare run of two is text (C2-I-049).
       bool in_run = (bare == '*' || bare == '/') && (previous == c || lexer->lookahead == c);
       int32_t next = in_run ? lexer->lookahead : past_braced_comment(s, lexer, probe, &unclosed_comments);
@@ -16936,6 +16978,7 @@ static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, ch
         return false;
       }
       if (combined_literal) *combined_literal = !saw_strong_closer;
+      *closer_at = at;
       return true;
     }
     if (c == '[') {
@@ -16956,6 +16999,8 @@ static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, ch
           continue;
         }
         s->probe_skipped_opaque = true;
+        // A note takes no link tail, so a mark in these parentheses may close.
+        if (limit && previous == '^' && lexer->lookahead == '(') return false;
         if (lexer->lookahead == '(') {
           advance(s, lexer);
           uint32_t tail_restart = probe->position;
@@ -16990,6 +17035,48 @@ static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, ch
   }
   s->probe_reached_end = true;
   return false;
+}
+
+// A closer on a comment line closes nothing (C2-I-024). When a second read finds
+// no other one before the paragraph or the enclosing span ends, the opener is
+// text. Any other outcome keeps the first answer: this only turns yes into no.
+static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, char bare,
+                                             bool *combined_literal) {
+  uint32_t start = probe->position, start_base = s->col_base, at = 0;
+  if (!probe_bare_closer_scan(s, probe, bare, combined_literal, 0, &at)) return false;
+  if (!probe_on_comment_line(s, probe, at)) return true;
+  uint32_t end = probe->position, end_base = s->col_base;
+  // An image's alt text holds no comment (C2-I-074).
+  for (uint32_t i = start; i + 1 < end; ++i)
+    if (probe->characters.contents[i].character == '!' &&
+        probe->characters.contents[i + 1].character == '[') return true;
+  bool literal = combined_literal && *combined_literal;
+  bool skipped_opaque = s->probe_skipped_opaque, holds_bare = s->probe_opaque_holds_bare;
+  bool crossed_line = s->probe_crossed_line;
+  bracket_probe_rewind(probe, start);
+  s->col_base = start_base;
+  if (!probe_bare_closer_scan(s, probe, bare, NULL, end + COMMENT_CLOSER_REACH, &at)) {
+    // A mark in a skipped link, comment or escape may still close.
+    bool doubtful = s->probe_opaque_holds_bare;
+    if (s->probe_reached_end && !doubtful) return false;
+    // A lone mark before a space or a line end surely ends the enclosing span,
+    // where no brace may pair it.
+    bool ends_scope = s->probe_scope_stop && !doubtful && (at_line_end(&probe->lexer) ||
+        probe->lexer.lookahead == ' ' || probe->lexer.eof(&probe->lexer));
+    const BracketProbeCharacter *text = probe->characters.contents;
+    for (uint32_t i = start; ends_scope && i + 1 < probe->position; ++i)
+      if (text[i].character == '{' || text[i].character == text[probe->position - 1].character) ends_scope = false;
+    if (ends_scope)
+      return false;
+  }
+  bracket_probe_rewind(probe, end);
+  s->col_base = end_base;
+  if (combined_literal) *combined_literal = literal;
+  s->probe_skipped_opaque = skipped_opaque;
+  s->probe_opaque_holds_bare = holds_bare;
+  s->probe_crossed_line = crossed_line;
+  s->probe_reached_end = s->probe_word_mark = s->probe_scope_stop = s->probe_end_judged = false;
+  return true;
 }
 
 // After a found closer: true when it cannot open (whitespace follows) and the
