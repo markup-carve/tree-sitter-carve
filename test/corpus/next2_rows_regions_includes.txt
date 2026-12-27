@@ -218,15 +218,11 @@ C2-B-201: a tab-padded directive line is a paragraph
   (paragraph))
 
 ===============================================================================
-C2-B-201: a space-padded directive in a paragraph
+C2-N-002: a directive in a paragraph is text
 ===============================================================================
 x {{ a.crv }} y
 
 -------------------------------------------------------------------------------
 
 (document
-  (paragraph
-    (include_directive
-      (include_open)
-      path: (include_path)
-      (include_close))))
+  (paragraph))

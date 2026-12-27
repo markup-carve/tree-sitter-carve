@@ -4194,14 +4194,6 @@
                     }
                   },
                   {
-                    "type": "PREC_DYNAMIC",
-                    "value": 30000,
-                    "content": {
-                      "type": "SYMBOL",
-                      "name": "include_directive"
-                    }
-                  },
-                  {
                     "type": "SYMBOL",
                     "name": "snippet_use"
                   },
@@ -5909,14 +5901,6 @@
                     "content": {
                       "type": "SYMBOL",
                       "name": "extension_inline"
-                    }
-                  },
-                  {
-                    "type": "PREC_DYNAMIC",
-                    "value": 30000,
-                    "content": {
-                      "type": "SYMBOL",
-                      "name": "include_directive"
                     }
                   },
                   {
@@ -9410,14 +9394,6 @@
                     }
                   },
                   {
-                    "type": "PREC_DYNAMIC",
-                    "value": 30000,
-                    "content": {
-                      "type": "SYMBOL",
-                      "name": "include_directive"
-                    }
-                  },
-                  {
                     "type": "SYMBOL",
                     "name": "snippet_use"
                   },
@@ -9851,14 +9827,6 @@
                     }
                   },
                   {
-                    "type": "PREC_DYNAMIC",
-                    "value": 30000,
-                    "content": {
-                      "type": "SYMBOL",
-                      "name": "include_directive"
-                    }
-                  },
-                  {
                     "type": "SYMBOL",
                     "name": "snippet_use"
                   },
@@ -10265,14 +10233,6 @@
                     "content": {
                       "type": "SYMBOL",
                       "name": "extension_inline"
-                    }
-                  },
-                  {
-                    "type": "PREC_DYNAMIC",
-                    "value": 30000,
-                    "content": {
-                      "type": "SYMBOL",
-                      "name": "include_directive"
                     }
                   },
                   {
@@ -11429,70 +11389,6 @@
         }
       ]
     },
-    "include_directive": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "ALIAS",
-          "content": {
-            "type": "STRING",
-            "value": "{{"
-          },
-          "named": true,
-          "value": "include_open"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "_include_pad"
-        },
-        {
-          "type": "FIELD",
-          "name": "path",
-          "content": {
-            "type": "SYMBOL",
-            "name": "include_path"
-          }
-        },
-        {
-          "type": "REPEAT",
-          "content": {
-            "type": "CHOICE",
-            "members": [
-              {
-                "type": "SEQ",
-                "members": [
-                  {
-                    "type": "SYMBOL",
-                    "name": "_include_pad"
-                  },
-                  {
-                    "type": "SYMBOL",
-                    "name": "_include_part"
-                  }
-                ]
-              },
-              {
-                "type": "SYMBOL",
-                "name": "_include_part"
-              }
-            ]
-          }
-        },
-        {
-          "type": "SYMBOL",
-          "name": "_include_pad"
-        },
-        {
-          "type": "ALIAS",
-          "content": {
-            "type": "STRING",
-            "value": "}}"
-          },
-          "named": true,
-          "value": "include_close"
-        }
-      ]
-    },
     "_include_block_directive": {
       "type": "SEQ",
       "members": [
@@ -11856,7 +11752,7 @@
             "type": "TOKEN",
             "content": {
               "type": "PATTERN",
-              "value": "([^\\]\\\\\\r\\n]|\\\\[^\\r\\n])*([^\\]\\\\\\r\\n \\t]|\\\\[^\\r\\n])([^\\]\\\\\\r\\n]|\\\\[^\\r\\n])*(\\r?\\n([^\\]\\\\\\r\\n]|\\\\[^\\r\\n])+)?|[ \\t]*\\r?\\n([^\\]\\\\\\r\\n]|\\\\[^\\r\\n])*([^\\]\\\\\\r\\n \\t]|\\\\[^\\r\\n])([^\\]\\\\\\r\\n]|\\\\[^\\r\\n])*"
+              "value": "(?:(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)+(?:[ \\t]+(?:(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)*|%(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)*)?)(?:[ \\t]+(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)*|%(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)*)?))*[ \\t]*)?)?|[ \\t]*(?:\\r?\\n[ \\t]*)?(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)*|%(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)*)?)(?:[ \\t]+(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)*|%(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)*)?))*[ \\t]*)(?:\\r?\\n[ \\t]*(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)*|%(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)*)?)(?:[ \\t]+(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)*|%(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%)*)?))*[ \\t]*)*(?:\\r?\\n[ \\t]*)?"
             }
           },
           "named": true,
@@ -12767,7 +12663,7 @@
               "type": "IMMEDIATE_TOKEN",
               "content": {
                 "type": "PATTERN",
-                "value": "(?:(?:[^\\]@^\\\\\\r\\n \\t]|\\\\[^\\r\\n])|[ \\t]+(?:[^\\]\\\\\\r\\n \\t]|\\\\[^\\r\\n]))(?:(?:[^\\]\\\\\\r\\n \\t]|\\\\[^\\r\\n])|[ \\t]+(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%(?:[^\\]\\\\\\r\\n%]|\\\\[^\\r\\n])))*(?:[ \\t]+%?)?(?:\\r?\\n[ \\t]*(?:[^\\]\\\\\\r\\n \\t]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t]|\\\\[^\\r\\n])|[ \\t]+(?:[^\\]\\\\\\r\\n \\t]|\\\\[^\\r\\n]))*[ \\t]*)?"
+                "value": "(?:(?:[^\\]@^\\\\\\r\\n \\t]|\\\\[^\\r\\n])|[ \\t]+(?:[^\\]\\\\\\r\\n \\t]|\\\\[^\\r\\n]))(?:(?:[^\\]\\\\\\r\\n \\t]|\\\\[^\\r\\n])|[ \\t]+(?:(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])|%(?:[^\\]\\\\\\r\\n%]|\\\\[^\\r\\n])))*(?:[ \\t]+%?)?(?:\\r?\\n[ \\t]*(?:[^\\]\\\\\\r\\n \\t]|\\\\[^\\r\\n])(?:(?:[^\\]\\\\\\r\\n \\t]|\\\\[^\\r\\n])|[ \\t]+(?:[^\\]\\\\\\r\\n \\t]|\\\\[^\\r\\n]))*[ \\t]*)*"
               }
             },
             "named": true,
@@ -14723,10 +14619,6 @@
     [
       "_nonparagraph_block",
       "_attached_list_continuation"
-    ],
-    [
-      "include_directive",
-      "_include_open_fallback"
     ],
     [
       "emphasis_begin",

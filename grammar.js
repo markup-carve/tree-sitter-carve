@@ -62,6 +62,16 @@ const ATTRIBUTE_ATOM = new RegExp(
 const SECTION_ONLY_INCLUDE = new RegExp(
   "\\{\\{[ ]*#[A-Za-z0-9_][A-Za-z0-9_-]*(?:[ ]+" + ATOM_ITEM + ")*[ ]*\\}",
 );
+// Words of a footnote label. A word that starts with `%%` starts a comment, so
+// only the word glued to the caret may (C2-I-077).
+const LABEL_CHAR = "(?:[^\\]\\\\\\r\\n \\t%]|\\\\[^\\r\\n])";
+const LABEL_WORD = `(?:${LABEL_CHAR}(?:${LABEL_CHAR}|%)*|%(?:${LABEL_CHAR}(?:${LABEL_CHAR}|%)*)?)`;
+const LABEL_WORDS = `${LABEL_WORD}(?:[ \\t]+${LABEL_WORD})*[ \\t]*`;
+const FOOTNOTE_LABEL = new RegExp(
+  `(?:(?:${LABEL_CHAR}|%)+(?:[ \\t]+(?:${LABEL_WORDS})?)?|` +
+    `[ \\t]*(?:\\r?\\n[ \\t]*)?${LABEL_WORDS})` +
+    `(?:\\r?\\n[ \\t]*${LABEL_WORDS})*(?:\\r?\\n[ \\t]*)?`,
+);
 const CELL_MARKER_RUN = new RegExp(
   "=?\\{(?:" +
     CELL_ALIGNMENT +
@@ -178,12 +188,6 @@ function inlineElement($, options) {
           prec.dynamic(ELEMENT_PRECEDENCE, $._image),
           prec.dynamic(ELEMENT_PRECEDENCE, $._link),
           prec.dynamic(ELEMENT_PRECEDENCE, $.extension_inline),
-          // Dynamic precedence is additive on the shredded mention/tag parse,
-          // so this outranks up to 299 competing elements in one directive
-          // while keeping named children (a lexical token cannot do that).
-          // tree-sitter stores it as int16_t: 327 * ELEMENT_PRECEDENCE is the
-          // ceiling, and scripts/parser-warnings.mjs fails the build past it.
-          prec.dynamic(300 * ELEMENT_PRECEDENCE, $.include_directive),
           $.snippet_use,
           prec.dynamic(
             ELEMENT_PRECEDENCE,
@@ -495,10 +499,6 @@ module.exports = grammar({
     // `^[` opener does not need a declared conflict against the plain
     // fallback either: it is an external token offered last, and its refusal
     // restores the position for the caret's own fallback.
-    // The directive against a plain-text reading of its own opener: GLR explores
-    // both and the directive wins by dynamic precedence, but only when it
-    // completes. An unterminated `{{` therefore stays text instead of erroring.
-    [$.include_directive, $._include_open_fallback],
     [$.emphasis_begin, $._symbol_fallback],
     [$.emphasis_begin, $._note_symbol_fallback],
     [$.strong_begin, $._symbol_fallback],
@@ -612,9 +612,10 @@ module.exports = grammar({
 
     // A directive alone on its line is a block of one line (C2-B-156); the
     // scanner checks the shape of C2-B-201 to C2-B-204 before it opens one.
-    // Weighted as the inline directive is, or a paragraph that reads the
-    // same line as an inline one outranks the block reading (a quoted fence
-    // closer then turns into paragraph text).
+    // Weighted, or a paragraph that reads the same line as text outranks the
+    // block reading (a quoted fence closer then turns into paragraph text).
+    // tree-sitter stores the weight as int16_t: 327 * ELEMENT_PRECEDENCE is the
+    // ceiling, and scripts/parser-warnings.mjs fails the build past it.
     _include_block: ($) =>
       prec.dynamic(
         300 * ELEMENT_PRECEDENCE,
@@ -2923,16 +2924,9 @@ module.exports = grammar({
     //
     // `{--}` is deliberately absent: it is the braced en dash (carve#1447),
     // a construct of its own rather than an empty deletion.
-    // RESERVED SYNTAX, not a core construct (PART 6 of the grammar, PART 9
-    // section 19). The core leaves a directive literal; recognizing it here is
-    // what stops its own selector from being highlighted as something else -
-    // `#section` is TAG syntax and an option slot is MENTION syntax, so without
-    // this rule `{{ ch.crv #intro }}` highlights `#intro` as a tag.
-    //
-    // One token, so it cannot span a line break and cannot nest.
-    include_directive: ($) => includeDirective($, alias("{{", $.include_open)),
-    // The same directive in block position: its `{{` is the scanner's token,
-    // emitted only where the whole line has the directive's shape.
+    // An include directive exists only as a block line (C2-N-002): its `{{` is
+    // the scanner's token, emitted only where the whole line has the directive's
+    // shape. In inline content `{{` is text.
     _include_block_directive: ($) =>
       includeDirective($, alias($._include_line_begin, $.include_open)),
 
@@ -2965,13 +2959,7 @@ module.exports = grammar({
     // would otherwise take `:v` whole on length.
     _include_option_colon: (_) => token(prec(2, ":")),
 
-    // An UNTERMINATED `{{` is ordinary text (I1), and a grammar that reports it
-    // as an ERROR is worse than one that mis-highlights: the no-error sweep
-    // treats an ERROR node as a defect, and the processor's answer to a
-    // malformed directive is to leave it alone. So the opener is also readable
-    // as plain text, and the directive - which cannot complete without its
-    // closer - wins by dynamic precedence whenever it does complete. Same shape
-    // as `_symbol_fallback` above, for the same reason.
+    // `{{` in inline content is text.
     _include_open_fallback: (_) => token("{{"),
     _section_only_include_text: (_) => token(SECTION_ONLY_INCLUDE),
 
@@ -3031,7 +3019,7 @@ module.exports = grammar({
     // `}` IS admitted inside the quoted alternatives, the `}}` pair included:
     // markup-carve/carve#2013 rules that a quoted run may hold the pair and
     // that the directive's closer is the first pair OUTSIDE any quoted run.
-    // Nothing enforces that here, and nothing has to - `include_directive` is
+    // Nothing enforces that here, and nothing has to - the directive is
     // a `seq` ending in a `}}` token rather than a scan for the first pair, so
     // the closer falls out of the token boundaries. The unquoted alternative
     // keeps excluding `}`, so a pair can ONLY be consumed inside a run.
@@ -3075,15 +3063,10 @@ module.exports = grammar({
         // The scanner's own mark where the label holds a `[`, which no
         // fallback reading of the `[^` takes.
         choice($._square_bracket_span_mark_begin, $._footnote_label_mark_begin),
-        // Characters up to the next unescaped `]`, not all blank, across at
-        // most one line break (C2-I-079, C2-I-080, C2-I-087); a `[` in it is
-        // no bracket (C2-I-076).
-        alias(
-          token(
-            /([^\]\\\r\n]|\\[^\r\n])*([^\]\\\r\n \t]|\\[^\r\n])([^\]\\\r\n]|\\[^\r\n])*(\r?\n([^\]\\\r\n]|\\[^\r\n])+)?|[ \t]*\r?\n([^\]\\\r\n]|\\[^\r\n])*([^\]\\\r\n \t]|\\[^\r\n])([^\]\\\r\n]|\\[^\r\n])*/,
-          ),
-          $.reference_label,
-        ),
+        // Characters up to the next unescaped `]`, not all blank, across
+        // line breaks but no blank line (C2-I-079, C2-I-080, C2-I-087); a `[`
+        // in it is no bracket (C2-I-076).
+        alias(token(FOOTNOTE_LABEL), $.reference_label),
         alias($._square_bracket_span_end, $.footnote_marker_end),
       ),
     footnote_marker_begin: (_) => "[^",
@@ -3363,11 +3346,11 @@ module.exports = grammar({
         field(
           "label",
           // A line comment in the label takes its `]` (C2-I-077); a blank
-          // label is none (C2-I-079), and one led by `@` or `^` too (C2-I-078); it may wrap once (C2-I-080); a backslash
+          // label is none (C2-I-079), and one led by `@` or `^` too (C2-I-078); it may wrap (C2-I-080); a backslash
           // escapes a `]` (C2-I-076).
           alias(
             token.immediate(
-              /(?:(?:[^\]@^\\\r\n \t]|\\[^\r\n])|[ \t]+(?:[^\]\\\r\n \t]|\\[^\r\n]))(?:(?:[^\]\\\r\n \t]|\\[^\r\n])|[ \t]+(?:(?:[^\]\\\r\n \t%]|\\[^\r\n])|%(?:[^\]\\\r\n%]|\\[^\r\n])))*(?:[ \t]+%?)?(?:\r?\n[ \t]*(?:[^\]\\\r\n \t]|\\[^\r\n])(?:(?:[^\]\\\r\n \t]|\\[^\r\n])|[ \t]+(?:[^\]\\\r\n \t]|\\[^\r\n]))*[ \t]*)?/,
+              /(?:(?:[^\]@^\\\r\n \t]|\\[^\r\n])|[ \t]+(?:[^\]\\\r\n \t]|\\[^\r\n]))(?:(?:[^\]\\\r\n \t]|\\[^\r\n])|[ \t]+(?:(?:[^\]\\\r\n \t%]|\\[^\r\n])|%(?:[^\]\\\r\n%]|\\[^\r\n])))*(?:[ \t]+%?)?(?:\r?\n[ \t]*(?:[^\]\\\r\n \t]|\\[^\r\n])(?:(?:[^\]\\\r\n \t]|\\[^\r\n])|[ \t]+(?:[^\]\\\r\n \t]|\\[^\r\n]))*[ \t]*)*/,
             ),
             $.link_label,
           ),
