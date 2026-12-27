@@ -15854,7 +15854,7 @@ static bool footnote_label_scan(Scanner *s, TSLexer *lexer, bool *bracket) {
       if (probe) {
         uint32_t line_start = probe->position, base = s->col_base;
         uint16_t indent = consume_whitespace(s, lexer);
-        if (!at_line_end(lexer) && probe_line_ends_paragraph(s, probe, indent)) {
+        if (at_line_end(lexer) || probe_line_ends_paragraph(s, probe, indent)) {
           // Leave the paragraph end to the probe reading around this label.
           bracket_probe_rewind(probe, line_end);
           s->col_base = end_base;
@@ -15872,6 +15872,7 @@ static bool footnote_label_scan(Scanner *s, TSLexer *lexer, bool *bracket) {
         if (comment) return false;
       } else {
         consume_whitespace(s, lexer);
+        if (at_line_end(lexer)) return false;
         if (lexer->lookahead == '%') {
           advance(s, lexer);
           if (lexer->lookahead == '%') return false;
@@ -17472,7 +17473,17 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
 // Whether a footnote label closes here and holds a `[`.
 static bool footnote_label_bracket_ahead(Scanner *s, TSLexer *lexer) {
   bool bracket = false;
-  return footnote_label_scan(s, lexer, &bracket) && bracket;
+  if (!footnote_label_scan(s, lexer, &bracket) || !bracket) return false;
+  if (lexer->lookahead != '(') return true;
+  // The grammar joins an unfinished `(...` to the label, which then has no
+  // reading as a reference, so the label stays text there.
+  while (lexer->lookahead != ')') {
+    if (at_line_end(lexer) || lexer->eof(lexer)) return false;
+    bool space = lexer->lookahead == ' ' || lexer->lookahead == '\t';
+    advance(s, lexer);
+    if (space) return lexer->lookahead == '"' || lexer->lookahead == '\'';
+  }
+  return true;
 }
 
 // Whether the probe read past a `%%` that starts a comment on its line. In a
@@ -17621,6 +17632,9 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       s->col_base = base;
       bool balanced = probe_square_bracket_lookahead_states(s, &probe, top);
       array_delete(&probe.characters);
+      // Behind `[^` no link text or span starts (C2-I-087).
+      if (valid_symbols[FOOTNOTE_LABEL_MARK_BEGIN])
+        s->state &= ~(STATE_BRACKET_STARTS_SPAN | STATE_BRACKET_STARTS_INLINE_LINK);
       if (balanced && (s->state & (STATE_BRACKET_STARTS_SPAN | STATE_BRACKET_STARTS_INLINE_LINK))) {
         push_inline_flagged(s, SQUARE_BRACKET_SPAN, 0, INLINE_BRACED);
         lexer->result_symbol = token;
@@ -19545,8 +19559,17 @@ static bool caption_host_line_ahead(Scanner *s, BracketProbe *probe) {
       } else if (first == '@' || first == '^') {
         return false;
       }
-      while (lexer->lookahead == ' ' || lexer->lookahead == '\t') advance(s, lexer);
+      bool padded = false;
+      while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
+        padded = true;
+        advance(s, lexer);
+      }
       if (first != ']' && lexer->lookahead == ']') return false;
+      // A line comment in the label takes its `]` (C2-I-077).
+      if (padded && lexer->lookahead == '%') {
+        advance(s, lexer);
+        if (lexer->lookahead == '%') return false;
+      }
     }
     uint32_t parens = 1;
     // A tail is a destination with no whitespace, then one space and a quoted

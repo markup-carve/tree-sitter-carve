@@ -195,3 +195,58 @@ See {{ a.crv #intro }} now.
 (document
   (paragraph
     (tag)))
+
+================================================
+C2-I-087: a line of spaces ends a footnote label
+================================================
+[^a[b
+ 
+c]
+
+---
+
+(document
+  (paragraph)
+  (paragraph))
+
+==========================================================
+C2-I-077: a comment behind label padding takes the bracket
+==========================================================
+![a][ %% c]
+^ Caption
+
+---
+
+(document
+  (paragraph
+    (trailing_comment)))
+
+================================================
+C2-I-087: a blank footnote label is no link text
+================================================
+[^ ](u)
+
+---
+
+(document
+  (paragraph))
+
+===========================================
+C2-I-087: a blank footnote label is no span
+===========================================
+[^ ]{.c}
+
+---
+
+(document
+  (paragraph))
+
+=================================================================
+C2-I-087: a label with a bracket before an unfinished parenthesis
+=================================================================
+[^[a](
+
+---
+
+(document
+  (paragraph))
