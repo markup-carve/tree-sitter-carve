@@ -1902,21 +1902,6 @@ static Block *indenting_container(Scanner *s) {
   return NULL;
 }
 
-static bool has_surplus_indent(Scanner *s) {
-  // An attached block uses the column selected by its marker.
-  if (s->state & STATE_LIST_CONTINUATION) {
-    return s->indent > s->continuation_col;
-  }
-  Block *b = indenting_container(s);
-  if (b && b->type == FOOTNOTE && (b->flags & BLOCK_FLAG_FOOTNOTE_ATTACHED)) {
-    return s->indent > 0;
-  }
-  if (b) {
-    return b->content_col != 0 && s->indent > b->content_col;
-  }
-  return s->indent > 0;
-}
-
 static uint8_t count_blocks(Scanner *s, BlockType type);
 
 static bool has_extra_indent(Scanner *s) {
@@ -2014,7 +1999,7 @@ static uint8_t count_blocks(Scanner *s, BlockType type) {
 /// while a column-3 one ends it.
 ///
 /// A container whose content column was never recorded reads 0 and gets no
-/// opinion here, exactly as in `has_surplus_indent`.
+/// opinion here, exactly as in `has_extra_indent`.
 static bool escapes_open_block_quote(Scanner *s, uint32_t column) {
   int i = s->open_blocks->size - 1;
   while (i >= 0 && (*array_get(s->open_blocks, i))->type != BLOCK_QUOTE) {
@@ -2034,7 +2019,7 @@ static bool escapes_open_block_quote(Scanner *s, uint32_t column) {
       // A list keeps its content column in a field of its own, because `data`
       // is the marker's column plus one and cannot tell `- ` from `1. `. A
       // container opened before that field existed reads 0 and gets no opinion,
-      // exactly as in `has_surplus_indent`.
+      // exactly as in `has_extra_indent`.
       return b->content_col != 0 && column == b->content_col;
     }
     if (b->type == FOOTNOTE || b->type == TABLE_CAPTION) {
@@ -3293,8 +3278,7 @@ static bool parse_verbatim_content(Scanner *s, TSLexer *lexer, bool end_valid,
 static const uint16_t CODE_FENCE_TILDE = 0x8000;
 
 static bool code_fence_run_matches_open_block(Scanner *s, uint16_t width,
-                                               char fence_char,
-                                               uint32_t column) {
+                                               char fence_char) {
   Block *top = peek_block(s);
   if (!top || top->type != CODE_BLOCK) {
     return false;
@@ -3304,34 +3288,7 @@ static bool code_fence_run_matches_open_block(Scanner *s, uint16_t width,
   if (s->state & STATE_FENCE_OWNS_BODY) {
     return false;
   }
-  // COLUMN-EXACT DELIMITERS (grammar.ebnf, PART 2, normative). A closer sits
-  // at its container's content column, and "a closing run indented PAST its
-  // opener is not a delimiter but code content -- which is exactly what lets an
-  // indented ``` line appear as sample text inside a fence".
-  //
-  // Without this the run closed the block wherever it sat, so
-  //
-  //     ```
-  //       ```
-  //     *b*
-  //     ```
-  //
-  // ended at the INDENTED run and everything under it was live prose - the
-  // shape every document that writes about Carve in Carve is made of. The
-  // opener is guarded by `has_extra_indent` at the call site; the closer is the
-  // other half of the same rule, and it is `has_surplus_indent` because the
-  // question here is indentation PAST the margin rather than short of it.
-  // A fence opened past that margin closes at its own authored column or at
-  // the enclosing item's content column when the closer leaves the child.
-  Block *owner = find_list(s);
-  bool owner_closer = owner && count_blocks(s, BLOCK_QUOTE) == 0 &&
-      owner->content_col != 0 && top->content_col > owner->content_col &&
-      column == owner->content_col;
-  if (has_surplus_indent(s) &&
-      !(top->content_col != 0 && column == top->content_col) &&
-      !owner_closer) {
-    return false;
-  }
+  // The closer's own column is no test (C2-B-109).
   bool opened_with_tilde = (top->data & CODE_FENCE_TILDE) != 0;
   return opened_with_tilde == (fence_char == '~') &&
          (top->data & CODE_FENCE_WIDTH) <= width;
@@ -4625,7 +4582,13 @@ static bool scan_quoted_code_fence_closer(Scanner *s, TSLexer *lexer) {
     s->state |= STATE_QUOTED_LINE_SHORT_OF_ITEM;
     return false;
   }
-  if (div || line_column(s, lexer) != top->content_col) {
+  if (div) {
+    return false;
+  }
+  // The quote continuation cannot take every `>` in a plus region, so only a
+  // closer at the opener's column ends a fence there.
+  if (list && !list_opened_in_quote(s, list) && (s->state & STATE_LIST_CONTINUATION) &&
+      line_column(s, lexer) != top->content_col) {
     return false;
   }
   char fence_char = (top->data & CODE_FENCE_TILDE) ? '~' : '`';
@@ -4731,7 +4694,7 @@ static bool parse_code_fence(Scanner *s, TSLexer *lexer,
     // duplicate check was a clause no mutation could break. This is the same
     // collapse #104 made for the colon fence's opener and peek.
     if ((valid_symbols[CODE_BLOCK_END] || valid_symbols[BLOCK_CLOSE]) &&
-        code_fence_run_matches_open_block(s, width, fence_char, fence_col)) {
+        code_fence_run_matches_open_block(s, width, fence_char)) {
       // CODE_BLOCK_END spans the run, so pin it BEFORE the tail peek advances
       // the lexer; BLOCK_CLOSE is zero width and keeps the scan-entry mark.
       if (valid_symbols[CODE_BLOCK_END]) {
@@ -5223,7 +5186,7 @@ static void output_block_quote_continuation(Scanner *s, TSLexer *lexer,
 ///     marker rather than a quote opening on the item's marker.
 ///
 /// A container whose content column was never recorded reads 0 and gets no
-/// opinion, exactly as in `has_surplus_indent`; the first two conditions still
+/// opinion, exactly as in `has_extra_indent`; the first two conditions still
 /// have to hold.
 ///
 /// The quote's content column is the marker plus its single separator space - a
@@ -14223,7 +14186,8 @@ static bool parse_newline(Scanner *s, TSLexer *lexer,
   if (valid_symbols[NEWLINE]) {
     // The token end is pinned, so reading the next line here is free.
     s->state &= ~(STATE_QUOTED_FENCE_CLOSER | STATE_QUOTED_LINE_SHORT_OF_ITEM);
-    if (scan_quoted_code_fence_closer(s, lexer)) {
+    // A blank line with no marker ended the quote, and its fence with it.
+    if (newline_column != 0 && scan_quoted_code_fence_closer(s, lexer)) {
       s->state |= STATE_QUOTED_FENCE_CLOSER;
     } else if (s->caption_gap == CAPTION_HOST_THIS_LINE) {
       s->caption_comment_ahead = caption_comment_line_ahead(s, lexer);
@@ -18531,16 +18495,32 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
     // themselves; leaving the characters alone keeps every token they can be
     // part of (a glued mention, a tag, a keyword) reachable.
     //
-    // Except a long word that ends at whitespace and holds no keyword: no such
-    // token can start inside it, and declining makes this reader and the
-    // internal lexer each reread the rest of the word at every character. It
-    // is taken whole, with the state this call started from.
+    // Except a long word that ends at whitespace, or at punctuation that glues
+    // to no word where no `>` can close an autolink around both, and holds no
+    // keyword: no such token can start inside it, and declining makes this
+    // reader and the internal lexer each reread the rest of the word at every
+    // character. It is taken whole, with the state this call started from.
     bool at_space = word_end == ' ' || word_end == '\t' || word_end == '\r' ||
                     word_end == '\n' || (word_end == 0 && lexer->eof(lexer));
+    bool at_punctuation = word_end == '.' || word_end == ';' || word_end == '?' ||
+                          word_end == '(' || word_end == ')' || word_end == '[' ||
+                          word_end == ']' || word_end == '|' || word_end == '"' ||
+                          word_end == '\'' || word_end == '&' || word_end == '%';
     if (s->advances - run_start >= LONG_WORD && !keyword && seed_prev == 0 &&
-        replay_count == 0 && at_space) {
-      tree_sitter_carve_external_scanner_deserialize(s, s->entry_state, s->entry_length);
+        replay_count == 0 && (at_space || at_punctuation)) {
       mark_end(s, lexer);
+      // An autolink may span the word and its punctuation.
+      bool autolink = false;
+      while (!at_space && !lexer->eof(lexer) && !at_line_end(lexer) &&
+             lexer->lookahead != ' ' && lexer->lookahead != '\t' && lexer->lookahead != '<') {
+        autolink = autolink || lexer->lookahead == '@' || lexer->lookahead == ':';
+        if (lexer->lookahead == '>') {
+          if (autolink) return -1;
+          break;
+        }
+        advance(s, lexer);
+      }
+      tree_sitter_carve_external_scanner_deserialize(s, s->entry_state, s->entry_length);
       lexer->result_symbol = LITERAL_RUN;
       return 1;
     }

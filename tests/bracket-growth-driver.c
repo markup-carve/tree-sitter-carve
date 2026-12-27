@@ -54,6 +54,7 @@ static const Shape SHAPES[] = {
     {"glued ^[^[[b]] notes (#794)", "", "^[^[[b]] ", "\n"},
     {"comments behind \\^[ in a row (#796)", "| ", "\\^[ {%c%} x ", " |\n"},
     {"caret pairs behind \\^[ in a row (#796)", "| ", "\\^[ ^[b] x ", " |\n"},
+    {"a long word before a period", "See ", "abc123def0", ".pdf\n"},
 };
 
 static char *build(const Shape *shape, size_t chars, uint32_t *length) {
