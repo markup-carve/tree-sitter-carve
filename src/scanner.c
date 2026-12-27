@@ -9378,15 +9378,21 @@ static bool parse_footnote_continuation(Scanner *s, TSLexer *lexer,
 /// the row's own closing pipe is what ends it. The cell is then the row's last,
 /// so there is no next cell to scan and the caller has to count this one
 /// itself. See `scan_verbatim_run_in_cell`.
+///
+/// `header` (optional) reports the header cell mark: an `=` directly behind the
+/// pipe, followed by padding, `{`, an alignment mark or the cell's end
+/// (C2-B-171).
 static bool scan_table_cell(Scanner *s, TSLexer *lexer, uint8_t pre_ws,
                             bool *separator, bool *empty, bool *meaningful,
-                            bool *unterminated, bool *closed_by_open_run) {
+                            bool *unterminated, bool *closed_by_open_run,
+                            bool *header) {
   uint16_t leading_ws = pre_ws + consume_whitespace(s, lexer);
 
   *separator = true;
   *empty = false;
   *meaningful = false;
   *unterminated = false;
+  if (header) *header = false;
 
   bool first_char = true;
   while (!lexer->eof(lexer)) {
@@ -9468,6 +9474,11 @@ static bool scan_table_cell(Scanner *s, TSLexer *lexer, uint8_t pre_ws,
       // and keep their rows structural (carve#1950).
       if (first_char && lexer->lookahead == '=') {
         advance(s, lexer);
+        int32_t next = lexer->lookahead;
+        if (header && leading_ws == 0) {
+          *header = next == ' ' || next == '\t' || next == '{' || next == '<' ||
+                    next == '>' || next == '?' || next == '~' || next == '|';
+        }
         consume_whitespace(s, lexer);
       } else {
         *meaningful = true;
@@ -9523,8 +9534,13 @@ static bool scan_continuation_row(Scanner *s, TSLexer *lexer) {
     if (lexer->lookahead == '|') {
       saw_pipe = true;
       last_nonspace_was_pipe = true;
-    } else if (lexer->lookahead != ' ') {
+    } else if (lexer->lookahead != ' ' && lexer->lookahead != '\t') {
       last_nonspace_was_pipe = false;
+      // An escaped pipe closes no cell (C2-B-169).
+      if (lexer->lookahead == '\\') {
+        advance(s, lexer);
+        if (at_line_end(lexer) || lexer->eof(lexer)) break;
+      }
     }
     advance(s, lexer);
   }
@@ -9549,7 +9565,7 @@ static bool scan_separator_row(Scanner *s, TSLexer *lexer) {
     // A cell holding a verbatim run is not a separator cell, so an unclosed
     // one cannot save a separator row: NULL.
     if (!scan_table_cell(s, lexer, 0, &curr_separator, &curr_empty,
-                         &curr_meaningful, &unterminated, NULL)) {
+                         &curr_meaningful, &unterminated, NULL, NULL)) {
       break;
     }
     if (!curr_separator) {
@@ -9656,6 +9672,7 @@ static bool scan_table_row(Scanner *s, TSLexer *lexer, TokenType *row_type,
         tail_content = true;
       }
     }
+    bool attributed = attr_after_pipe;
     if (tail_content) {
       any_content = true;
       all_separators = false;
@@ -9670,16 +9687,17 @@ static bool scan_table_row(Scanner *s, TSLexer *lexer, TokenType *row_type,
       // space follows (`|{#x}|`), is never a separator cell.
       all_separators = false;
     }
-    bool header_cell = lexer->lookahead == '=';
+    bool header_cell = false;
     if (!scan_table_cell(s, lexer, gap, &curr_separator, &curr_empty,
                          &curr_meaningful, &unterminated,
-                         &closed_by_open_run)) {
-      if (closed_by_open_run && !header_cell) all_header_cells = false;
+                         &closed_by_open_run, &header_cell)) {
+      if (closed_by_open_run && (!header_cell || attributed)) all_header_cells = false;
       // Text read before the cell scan leaves the cell open at the line end.
       if (tail_content && !closed_by_open_run) unterminated = true;
       break;
     }
-    if (!header_cell) all_header_cells = false;
+    // An `=` behind the cell's own block is text (C2-B-171).
+    if (!header_cell || attributed) all_header_cells = false;
     if (!curr_separator) {
       all_separators = false;
     }
@@ -10826,7 +10844,8 @@ static bool parse_plus_line(Scanner *s, TSLexer *lexer,
   // content there rather than a padding error (corpus 256).
   bool tab_after_plus = lexer->lookahead == '\t';
   // A 0.2 continuation row needs no space after the `+` (C2-B-175).
-  if (CARVE2_PLUS_ATTACHMENT && lexer->lookahead != ' ' && !tab_after_plus) {
+  if (CARVE2_PLUS_ATTACHMENT && lexer->lookahead != ' ' && !tab_after_plus &&
+      !valid_symbols[TABLE_CONTINUATION_ROW]) {
     return false;
   }
   while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
@@ -10852,8 +10871,13 @@ static bool parse_plus_line(Scanner *s, TSLexer *lexer,
     if (lexer->lookahead == '|') {
       saw_pipe = true;
       last_nonspace_was_pipe = true;
-    } else if (lexer->lookahead != ' ') {
+    } else if (lexer->lookahead != ' ' && lexer->lookahead != '\t') {
       last_nonspace_was_pipe = false;
+      // An escaped pipe closes no cell (C2-B-169).
+      if (lexer->lookahead == '\\') {
+        advance(s, lexer);
+        if (at_line_end(lexer) || lexer->eof(lexer)) break;
+      }
     }
     advance(s, lexer);
   }
@@ -10989,13 +11013,15 @@ static bool parse_table_end_newline(Scanner *s, TSLexer *lexer,
 
 static bool parse_table_cell_end(Scanner *s, TSLexer *lexer,
                                  bool hard_break_valid) {
+  // An earlier probe that read on and declined left the lexer inside the cell's
+  // text; the pipe it stopped at belongs to a later token.
+  if (s->host_advances != 0) return false;
   bool escaped = lexer->lookahead == '\\';
   if (escaped) {
-    bool at_scan_start = s->host_advances == 0;
     advance(s, lexer);
     // The backslash before the spaces that pad the cell's pipe is a hard
     // break (C2-I-102); this reader has consumed it, so it answers for it.
-    if (hard_break_valid && at_scan_start &&
+    if (hard_break_valid &&
         (lexer->lookahead == ' ' || lexer->lookahead == '\t')) {
       mark_end(s, lexer);
       consume_whitespace(s, lexer);

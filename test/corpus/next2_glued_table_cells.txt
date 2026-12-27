@@ -1,0 +1,95 @@
+==============================================================
+C2-B-169: a pipe glued to a word ends the cell behind the word
+==============================================================
+|Ann|30|
+| Alice| Bob|
+---
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell))
+    (table_row
+      (table_cell)
+      (table_cell))))
+
+===========================================================
+C2-B-175: a continuation row needs no space behind its plus
+===========================================================
+|a|b|
++more|second|
++|third|	
+---
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell))
+    (table_continuation_row
+      (table_cell)
+      (table_cell))
+    (table_continuation_row
+      (table_cell)
+      (table_cell))))
+
+===========================================================
+C2-B-171: an equals sign glued to text marks no header cell
+===========================================================
+|=SUM(A1)|
+
+|= abc | = xyz |
+
+|{.x}= a |
+
+|=< a|=|
+---
+
+(document
+  (table
+    (table_row
+      (table_cell)))
+  (table
+    (table_row
+      (table_cell)
+      (table_cell)))
+  (table
+    (table_row
+      (table_cell)))
+  (table
+    (table_header
+      (table_cell
+        (operator_run))
+      (table_cell))))
+
+====================================================
+C2-B-169: an escaped pipe closes no continuation row
+====================================================
+|a|
++more\|
+
+---
+
+(document
+  (table
+    (table_row
+      (table_cell)))
+  (paragraph
+    (backslash_escape)))
+
+====================================================
+C2-B-169: an escaped pipe inside a continuation cell
+====================================================
+|a|
++b\|c|
+
+---
+
+(document
+  (table
+    (table_row
+      (table_cell))
+    (table_continuation_row
+      (table_cell
+        (backslash_escape)))))

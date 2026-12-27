@@ -31,6 +31,21 @@ for (const [source, type] of [
 ]) has(fold, source, 'fold', type, source);
 has(fold, '{table}\n```csv\na,b\n```\n', 'fold', 'table', '```csv\na,b\n```\n');
 
+// A corpus tree shows no ranges, so the cell text is checked here.
+for (const [source, cells] of [
+  ['|Ann|30|\n', ['Ann', '30']],
+  ['| Alice| Bob|\n', [' Alice', ' Bob']],
+  ['|a|b|\n+more|second|\n', ['a', 'b', 'more', 'second']],
+]) {
+  assert.deepEqual(
+    parser.parse(source).rootNode.descendantsOfType('table_cell').map(n => n.text), cells, source);
+}
+const highlights = query('highlights');
+const headings = source => highlights.captures(parser.parse(source).rootNode)
+  .filter(c => c.name === 'markup.heading' && c.node.type === 'table_cell').map(c => c.node.text);
+assert.deepEqual(headings('|= Sum |=< a|=|\n|=SUM(A1)| = xyz |\n'), ['= Sum ', '=< a', '=']);
+assert.deepEqual(headings('|a|\n+= text|\n'), []);
+
 has(objects, ':: term\n: body\n', 'block.inner', 'term', 'term\n');
 has(objects, ':: term\n: body\n', 'block.inner', 'definition', 'body\n');
 has(objects, ':: term\n: body\n', 'function.outer', 'definition_list', ':: term\n: body\n');
