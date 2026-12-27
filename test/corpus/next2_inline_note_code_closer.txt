@@ -1,0 +1,92 @@
+================================================================================
+A note whose only closer is in code is text, and the next heading stays
+================================================================================
+Text ^[a `]` example
+
+# End
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (verbatim
+      (verbatim_marker_begin)
+      (content)
+      (verbatim_marker_end)))
+  (section
+    (heading
+      (marker)
+      (content))))
+
+================================================================================
+A note after such text still opens
+================================================================================
+x ^[a `]` b
+
+y ^[a `]` b] c
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (verbatim
+      (verbatim_marker_begin)
+      (content)
+      (verbatim_marker_end)))
+  (paragraph
+    (inline_note
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end))))))
+
+================================================================================
+A closer on the next paragraph line keeps the note
+================================================================================
+x ^[a `]` b
+c] d
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_note
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end))))))
+
+================================================================================
+Such a note in a table cell and in a list item is text
+================================================================================
+| ^[a `]` b | c |
+| d | e |
+
+- ^[a `]` b
+- c
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end)))
+      (table_cell))
+    (table_row
+      (table_cell)
+      (table_cell)))
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph
+          (verbatim
+            (verbatim_marker_begin)
+            (content)
+            (verbatim_marker_end)))))
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph)))))
