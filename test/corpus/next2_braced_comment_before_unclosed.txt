@@ -1,0 +1,45 @@
+================================================================================
+A braced comment before a second, unclosed one stays a comment
+================================================================================
+*a {% x* %}
+%% b*
+x*{% open
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (braced_comment
+          (content))
+        (comment_line))
+      (strong_end))))
+
+================================================================================
+An unclosed braced comment glued to a closer leaves the comment before it
+================================================================================
+*a {% x* %} y*{% open
+
+*a* {% x %} *b*{% open {% y
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (braced_comment
+          (content)))
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (braced_comment
+      (content))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))

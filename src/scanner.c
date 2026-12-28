@@ -17690,6 +17690,15 @@ static bool probe_passed_comment(const BracketProbe *probe) {
   return false;
 }
 
+// Whether a `%}` stands before `end`: the text ahead of the host then holds one,
+// whatever the probe finds behind it.
+static bool probe_passed_comment_closer(const BracketProbe *probe, uint32_t end) {
+  const BracketProbeCharacter *text = probe->characters.contents;
+  for (uint32_t i = 1; i < end; ++i)
+    if (text[i].character == '}' && text[i - 1].character == '%') return true;
+  return false;
+}
+
 // Qualify an attributed span before its content branches merge. The shared
 // bracket mark remains available for links and literal bracket fallback.
 static bool parse_attributed_span_mark_begin(Scanner *s, TSLexer *lexer,
@@ -18305,7 +18314,7 @@ static int32_t past_braced_comment(Scanner *s, TSLexer *lexer, BracketProbe *pro
     // about a later `{%`.
     if (!carve_is_grapheme_extender(lexer->lookahead)) {
       *unclosed |= 1;
-      s->no_closer_kinds |= NO_BRACED_COMMENT_CLOSER;
+      if (!probe_passed_comment_closer(probe, restart)) s->no_closer_kinds |= NO_BRACED_COMMENT_CLOSER;
     }
   }
   bracket_probe_rewind(probe, restart);
