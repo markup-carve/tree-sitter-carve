@@ -675,6 +675,9 @@ static const uint8_t EXTENSION_FALLBACK = 1 << 0;
 #define CLOSER_TEXT 32
 #define CLOSER_BY_COLUMN 127
 static uint8_t extension_closer_note(const Inline *extension) { return extension->data >> 1; }
+static bool has_closer_note(const Inline *extension) {
+  return extension->literal_closes && extension_closer_note(extension) != CLOSER_BY_COLUMN;
+}
 static void ask_closer_column(Inline *extension) { extension->data |= CLOSER_BY_COLUMN << 1; }
 
 // One byte holds the count; from 255 on, that byte and four more.
@@ -3908,7 +3911,7 @@ static BracketProbe bracket_probe_new(Scanner *s, TSLexer *host) {
   probe.extension_cut = extension != NULL;
   if (extension && extension->literal_closes) {
     probe.cut_positioned = true;
-    probe.cut_at_depth = !(extension->data & EXTENSION_FALLBACK) && extension_closer_note(extension) != CLOSER_BY_COLUMN;
+    probe.cut_at_depth = !(extension->data & EXTENSION_FALLBACK) && has_closer_note(extension);
     uint32_t newlines = extension_close_newlines(extension);
     probe.cut_newlines = newlines > s->host_newlines ? newlines - s->host_newlines : 0;
     probe.cut_column = extension_close_column(extension);
@@ -16301,6 +16304,7 @@ static bool scan_until_bracket_close(Scanner *s, TSLexer *lexer, InlineType *top
   if (lexer->advance == bracket_probe_advance)
     return probe_scan_until_bracket_close(s, lexer, top, (BracketProbe *)lexer, NULL);
   BracketProbe probe = bracket_probe_new(s, lexer);
+  probe.characters.contents[0].line_depth = 1;
   bool closed = probe_scan_until_bracket_close(s, &probe.lexer, top, &probe, NULL);
   array_delete(&probe.characters);
   return closed;
@@ -20970,7 +20974,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       Inline *literal = s->open_inline->size > top ? peek_inline(s) : NULL;
       // A run of closes is read below, from the `]` on.
       bool run = literal && literal->literal_closes > 1;
-      bool by_column = run || !extension->literal_closes || extension_closer_note(extension) == CLOSER_BY_COLUMN;
+      bool by_column = run || !has_closer_note(extension);
       bool closes = by_column && extension_closes_here(s, lexer);
       if (closes || !run) {
         advance(s, lexer);
@@ -22654,9 +22658,19 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   // Returning false hands the `]` to the internal lexer, which takes it as
   // text - the fallback reading, and the one the other two spellings of
   // `newline` already produce.
+  Inline *literal = peek_inline(s);
+  Inline *noted = lexer->lookahead == ']' && literal && literal->type == LITERAL_BRACKET &&
+                  literal->literal_closes <= 1 ? find_inline(s, EXTENSION) : NULL;
+  if (noted && has_closer_note(noted) && valid_symbols[LITERAL_RUN]) {
+    advance(s, lexer);
+    mark_end(s, lexer);
+    if (passed_extension_close(s, lexer, noted)) return false;
+    remove_inline(s);
+    lexer->result_symbol = LITERAL_RUN;
+    return true;
+  }
   if (lexer->lookahead == ']' && valid_symbols[LITERAL_RUN] &&
-      peek_inline(s) && peek_inline(s)->type == LITERAL_BRACKET && !extension_closes_here(s, lexer)) {
-    Inline *literal = peek_inline(s);
+      literal && literal->type == LITERAL_BRACKET && !extension_closes_here(s, lexer)) {
     unsigned remaining = literal->literal_closes ? literal->literal_closes : 1;
     do {
       advance(s, lexer);
