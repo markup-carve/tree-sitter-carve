@@ -1,6 +1,6 @@
 // Parse time of long `[` runs grows linearly (#770): each shape at 16k
-// characters may cost at most RATIO_LIMIT times its 4k time. A quadratic
-// path costs about 16x. One parser is reused, as an editor does, and each
+// characters may cost at most RATIO_LIMIT times its 4k time (a shape may set
+// its own sizes and limit). A quadratic path costs about 16x. One parser is reused, as an editor does, and each
 // size keeps its fastest of ROUNDS parses so a busy runner does not fail it.
 #include <stdbool.h>
 #include <stdio.h>
@@ -22,6 +22,11 @@ const TSLanguage *tree_sitter_carve(void);
 typedef struct {
   const char *name;
   const char *head, *unit, *tail;
+  // Multiplies both sizes, for a path that is quadratic only over a large
+  // constant. 0 means 1.
+  size_t scale;
+  // Replaces RATIO_LIMIT where memory effects alone come close to it.
+  double limit;
 } Shape;
 
 static const Shape SHAPES[] = {
@@ -60,6 +65,13 @@ static const Shape SHAPES[] = {
     {"stars before unclosed images with comments", "", "*x ![a* %% b\n", "\n"},
     {"refused notes with an opener in code", "", "^[ [^[b]] x `[` ", "\n"},
     {"unclosed images behind a star", "*", "![a ", "\n"},
+    {"unclosed images before one closer", "*x /x _x ~x =x ^x ,x ", "![a ", "]\n", .scale = 8},
+    {"unclosed image destinations", "*", "![a](", "\n", .limit = 6},
+    {"unclosed image destinations before one )", "*", "![a](", ")\n", .limit = 6},
+    {"unclosed image destinations with a pair", "*", "![a]((b)", "\n", .limit = 6},
+    {"unclosed image destinations, no line end", "*", "![a](", "", .limit = 6},
+    {"unclosed link destinations", "", "[a](", "\n", .limit = 6},
+    {"footnotes before unclosed destinations", "", "[^q]![a](", "\n", .limit = 6},
     {"notes with a bracket in code", "", "^[a `[` b] ", "\n"},
     {"refused notes with a closer in code", "", "^[a `]` b ", "\n"},
     {"refused ^[ [^[b]] notes with code", "", "^[ [^[b]] x `q` ", "\n"},
@@ -114,8 +126,10 @@ int main(void) {
   int failed = 0;
   for (size_t i = 0; i < sizeof(SHAPES) / sizeof(SHAPES[0]); ++i) {
     uint32_t small_length, large_length;
-    char *small = build(&SHAPES[i], SMALL, &small_length);
-    char *large = build(&SHAPES[i], LARGE, &large_length);
+    size_t scale = SHAPES[i].scale ? SHAPES[i].scale : 1;
+    double limit = SHAPES[i].limit > 0 ? SHAPES[i].limit : RATIO_LIMIT;
+    char *small = build(&SHAPES[i], SMALL * scale, &small_length);
+    char *large = build(&SHAPES[i], LARGE * scale, &large_length);
     double small_ms = 1e18, large_ms = 1e18;
     // Interleaved, so a load spike hits both sizes alike.
     for (int round = 0; round < ROUNDS; ++round) {
@@ -125,9 +139,9 @@ int main(void) {
       if (l < large_ms) large_ms = l;
     }
     double ratio = large_ms / small_ms;
-    bool over = ratio > RATIO_LIMIT;
-    printf("%s %-30s 4k %8.2f ms  16k %8.2f ms  ratio %5.2f\n", over ? "FAIL" : "ok  ",
-           SHAPES[i].name, small_ms, large_ms, ratio);
+    bool over = ratio > limit;
+    printf("%s %-30s %zuk %8.2f ms  %zuk %8.2f ms  ratio %5.2f\n", over ? "FAIL" : "ok  ",
+           SHAPES[i].name, SMALL * scale / 1000, small_ms, LARGE * scale / 1000, large_ms, ratio);
     failed |= over;
     free(small);
     free(large);
