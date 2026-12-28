@@ -3940,6 +3940,9 @@ static BracketProbe bracket_probe_new(Scanner *s, TSLexer *host) {
 
 // `Inline::data` of an extension whose closer the probe holds at `closer`.
 static uint8_t extension_closer_data(Scanner *s, BracketProbe *probe, uint32_t closer) {
+  // Behind such a gap the column depends on where the host last read it.
+  for (uint32_t i = 0; i <= closer; ++i)
+    if (probe->characters.contents[i].range_start) return CLOSER_BY_COLUMN << 1;
   probe->extension_cut = probe->cell_tail = false;
   bracket_probe_rewind(probe, closer);
   advance(s, &probe->lexer);
@@ -20652,6 +20655,14 @@ static bool caption_host_line_ahead(Scanner *s, BracketProbe *probe) {
   return at_line_end(lexer) || lexer->eof(lexer);
 }
 
+// Nothing `scan` asks between the extension's end and the literal bracket's
+// takes a `]` here or changes the state it leaves.
+static bool plain_mid_line_bracket(const Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
+  return (s->mid_line || s->past_opener) && s->col_base == 0 && !valid_symbols[WORD_END] &&
+         !(s->state & (STATE_BARE_SPAN_OPENER | STATE_LITERAL_QUOTE_BAND)) &&
+         !HAS_NO_COMBINED_CLOSER(s) && !lexer->is_at_included_range_start(lexer);
+}
+
 static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   s->plus_scan_spent = false;
   if (valid_symbols[IMAGE_TEXT] && !valid_symbols[ERROR]) {
@@ -20989,12 +21000,12 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       Inline *literal = s->open_inline->size > top ? peek_inline(s) : NULL;
       // A run of closes is read below, from the `]` on.
       bool run = literal && literal->literal_closes > 1;
-      bool by_column = run || !has_closer_note(extension);
+      bool by_column = run || !has_closer_note(extension) || !plain_mid_line_bracket(s, lexer, valid_symbols);
       bool closes = by_column && extension_closes_here(s, lexer);
-      if (closes || !run) {
+      if (closes || !by_column) {
         advance(s, lexer);
         mark_end(s, lexer);
-        if (closes || (!by_column && passed_extension_close(s, lexer, extension))) {
+        if (closes || passed_extension_close(s, lexer, extension)) {
           while (s->open_inline->size >= top) remove_inline(s);
           s->state &= ~(STATE_BRACKET_STARTS_INLINE_LINK | STATE_BRACKET_STARTS_SPAN);
           lexer->result_symbol = EXTENSION_END;

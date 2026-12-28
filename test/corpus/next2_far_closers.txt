@@ -213,3 +213,55 @@ A word star behind a far closer opens again
 
 (document
   (paragraph))
+
+================================================================================
+A link behind a lone mark in brackets in an extension
+================================================================================
+
+:x[[/]][b](u)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      content: (content))
+    (inline_link
+      text: (link_text)
+      destination: (inline_link_destination))))
+
+================================================================================
+A footnote behind a lone mark in brackets in an extension
+================================================================================
+
+:x[[/]][^1] tail
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      content: (content))
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end))))
+
+================================================================================
+A link behind a mark and text in brackets in an extension
+================================================================================
+
+:x[[/ a] [*]][b](u)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      content: (content))
+    (inline_link
+      text: (link_text)
+      destination: (inline_link_destination))))

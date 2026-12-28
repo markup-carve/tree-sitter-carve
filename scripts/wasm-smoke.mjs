@@ -78,20 +78,25 @@ for (const [label, module] of versions) {
   // `]`: up to the end of input, where 0.22 loses the token after a column read,
   // and over a gap between included ranges that hides a line end.
   const closer = ":x[[a] b]";
-  const hidden = `${closer} \n${"x".repeat(41)}`;
-  const gap = [
-    [0, 0, 0, closer.length + 1],
-    [1, closer.length + 2, 0, 41],
-  ].map(([row, startIndex, column, length]) => ({
-    startIndex,
-    endIndex: startIndex + length,
-    startPosition: { row, column },
-    endPosition: { row, column: column + length },
-  }));
+  const gap = (before, after) => [
+    `${before}\n${after}`,
+    [[0, 0, before.length], [1, before.length + 1, after.length]].map(
+      ([row, startIndex, column]) => ({
+        startIndex,
+        endIndex: startIndex + column,
+        startPosition: { row, column: 0 },
+        endPosition: { row, column },
+      }),
+    ),
+  ];
   const closerCases = [30, 31, 32, 33, 34].map((n) => [
     closer + "x".repeat(n),
   ]);
-  for (const [source, includedRanges] of [...closerCases, [hidden, gap]]) {
+  for (const [source, includedRanges] of [
+    ...closerCases,
+    gap(`${closer} `, "x".repeat(41)),
+    gap(":x[a[", `b${"]".repeat(37)}`),
+  ]) {
     const closed = parser.parse(source, null, { includedRanges });
     assert.match(
       closed.rootNode.toString(),
