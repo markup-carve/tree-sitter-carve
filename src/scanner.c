@@ -3669,6 +3669,9 @@ typedef struct {
   bool image_text;
   // The probe reads a note's content, where a caret pair is no atom.
   bool note_text;
+  // From here on the probed text holds no `]`, where a scan has read it to its end.
+  uint32_t no_close_from;
+  bool no_close_known;
   // A blank stands before the probed text: a `%%` at its start is a comment.
   bool after_blank;
   int32_t *host_previous;
@@ -16359,6 +16362,7 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
   Block *line_host = peek_block(s);
   // Only a note reads on into the next line of a heading, past the line's own note.
   bool heading_note = probe->note_text && line_host && line_host->type == HEADING;
+  if (!heading_note && probe->no_close_known && start >= probe->no_close_from) return false;
   if (!heading_note && close_none_holds(s, lexer)) {
     if (root != UINT32_MAX) probe->characters.contents[root].pairs[reading] = unclosed;
     return false;
@@ -16570,6 +16574,12 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
   natural_end = true;
   shared_end = hard_end = true;
 failed:
+  if (shared_end && !heading_note && !probe->no_close_known) {
+    uint32_t from = probe->position < probe->characters.size ? probe->position : probe->characters.size;
+    while (from > start && probe->characters.contents[from - 1].character != ']') --from;
+    probe->no_close_from = from;
+    probe->no_close_known = true;
+  }
   // See `close_none_ahead`: the ends every bracket reader shares.
   if (shared_end && start == 0 && open.size) {
     if (natural_end || !in_row) {
