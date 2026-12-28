@@ -265,3 +265,23 @@ A link behind a mark and text in brackets in an extension
     (inline_link
       text: (link_text)
       destination: (inline_link_destination))))
+
+================================================================================
+An extension closes behind a label over two lines
+================================================================================
+
+:x[[k][a
+b]]
+*c*]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      content: (content))
+    (strong
+      begin_marker: (strong_begin)
+      content: (content)
+      end_marker: (strong_end))))

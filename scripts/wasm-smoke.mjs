@@ -89,7 +89,7 @@ for (const [label, module] of versions) {
       }),
     ),
   ];
-  const closerCases = [30, 31, 32, 33, 34].map((n) => [
+  const closerCases = Array.from({ length: 16 }, (_, i) => i + 20).map((n) => [
     closer + "x".repeat(n),
   ]);
   for (const [source, includedRanges] of [

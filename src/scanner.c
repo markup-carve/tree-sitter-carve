@@ -668,11 +668,13 @@ static uint32_t extension_close_column(const Inline *extension) {
 static const uint8_t EXTENSION_FALLBACK = 1 << 0;
 
 // What stands behind an extension's closer, in the seven bits above
-// `EXTENSION_FALLBACK`: the characters to the line end where they are at most
-// `CLOSER_TEXT`, else a hash of that many. A `]` with other text behind it is
-// not the closer, which spares the column read. `CLOSER_BY_COLUMN` leaves the
-// column alone to tell.
-#define CLOSER_TEXT 32
+// `EXTENSION_FALLBACK`: the characters to the line feed where they are at most
+// `CLOSER_TEXT`, or `CLOSER_AT_EOF` and those to the end of input, else a hash
+// of that many. A `]` with other text behind it is not the closer, which spares
+// the column read. `CLOSER_BY_COLUMN` leaves the column alone to tell.
+#define CLOSER_TEXT 24
+#define CLOSER_AT_EOF (CLOSER_TEXT + 1)
+#define CLOSER_HASH (CLOSER_AT_EOF + CLOSER_TEXT + 1)
 #define CLOSER_BY_COLUMN 127
 static uint8_t extension_closer_note(const Inline *extension) { return extension->data >> 1; }
 static bool has_closer_note(const Inline *extension) {
@@ -1576,17 +1578,18 @@ static void consume_line_end(Scanner *s, TSLexer *lexer) {
 // Reads on from behind a `]`, at most `CLOSER_TEXT` characters of its line. A
 // gap between included ranges may hide a line end, so behind one no column tells
 // how far back the `]` stands.
-static uint8_t closer_text_note(Scanner *s, TSLexer *lexer) {
+static uint8_t closer_text_note(Scanner *s, TSLexer *lexer, uint32_t *length) {
   uint32_t hash = 2166136261u;
   for (uint32_t read = 0;; ++read) {
-    if (lexer->eof(lexer)) return (uint8_t)read;
+    *length = read;
+    if (lexer->eof(lexer)) return (uint8_t)(CLOSER_AT_EOF + read);
     if (lexer->is_at_included_range_start(lexer)) return CLOSER_BY_COLUMN;
     if (lexer->lookahead == '\n') return (uint8_t)read;
     if (read == CLOSER_TEXT) break;
     hash = (hash ^ (uint32_t)lexer->lookahead) * 16777619u;
     advance(s, lexer);
   }
-  return (uint8_t)(CLOSER_TEXT + 1 + (hash ^ hash >> 16) % (CLOSER_BY_COLUMN - CLOSER_TEXT - 1));
+  return (uint8_t)(CLOSER_HASH + (hash ^ hash >> 16) % (CLOSER_BY_COLUMN - CLOSER_HASH));
 }
 
 static uint8_t consume_chars(Scanner *s, TSLexer *lexer, char c) {
@@ -3946,7 +3949,8 @@ static uint8_t extension_closer_data(Scanner *s, BracketProbe *probe, uint32_t c
   probe->extension_cut = probe->cell_tail = false;
   bracket_probe_rewind(probe, closer);
   advance(s, &probe->lexer);
-  return (uint8_t)(closer_text_note(s, &probe->lexer) << 1);
+  uint32_t length;
+  return (uint8_t)(closer_text_note(s, &probe->lexer, &length) << 1);
 }
 
 // The probe moves the host lexer past the info string, so a caller that needs
@@ -14914,11 +14918,13 @@ static bool extension_closes_here(Scanner *s, TSLexer *lexer) {
 // The same for the `]` the host has just passed. Reads on behind it.
 static bool passed_extension_close(Scanner *s, TSLexer *lexer, const Inline *extension) {
   if (extension_close_newlines(extension) != s->host_newlines) return false;
-  uint8_t note = closer_text_note(s, lexer);
+  uint32_t length;
+  uint8_t note = closer_text_note(s, lexer, &length);
   if (note != extension_closer_note(extension)) return false;
-  // One place only stands that far before the line end.
-  if (note <= CLOSER_TEXT) return true;
-  return host_column(s, lexer) - CLOSER_TEXT - 1 == extension_close_column(extension);
+  // One place only stands that far before the end of input, and a label the
+  // internal lexer reads may hide a line end from the count above.
+  if (note >= CLOSER_AT_EOF && note < CLOSER_HASH) return true;
+  return host_column(s, lexer) - length - 1 == extension_close_column(extension);
 }
 
 // `extension_closes_here` for a caller that is done reading: it may read on
@@ -20760,8 +20766,12 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   }
   if (!valid_symbols[ERROR] && find_inline(s, EXTENSION)) {
     Inline *top = peek_inline(s);
-    // Asked last: `extension_closes_here` may reread the line from its start.
-    if (top && top->type == VERBATIM && extension_closes_here(s, lexer)) {
+    bool verbatim = top && top->type == VERBATIM;
+    // The question may reread the line from its start. Without a closer note it
+    // is asked in any case: behind a gap between included ranges the runtime's
+    // later columns depend on this read.
+    bool closes = (verbatim || !has_closer_note(find_inline(s, EXTENSION))) && extension_closes_here(s, lexer);
+    if (verbatim && closes) {
       mark_end(s, lexer);
       if (valid_symbols[VERBATIM_END]) return try_implicit_close_verbatim(s, lexer);
       if (valid_symbols[VERBATIM_CONTENT]) {
