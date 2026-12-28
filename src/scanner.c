@@ -14913,6 +14913,16 @@ static bool passed_extension_close(Scanner *s, TSLexer *lexer, const Inline *ext
   return host_column(s, lexer) - read - 1 == extension_close_column(extension);
 }
 
+// `extension_closes_here` for a caller that is done reading: it may read on
+// behind the `]`, so mark the token's end first.
+static bool extension_closes_at_end(Scanner *s, TSLexer *lexer) {
+  Inline *extension = lexer->lookahead == ']' ? find_inline(s, EXTENSION) : NULL;
+  if (!extension || !extension->literal_closes || !has_closer_note(extension))
+    return extension_closes_here(s, lexer);
+  advance(s, lexer);
+  return passed_extension_close(s, lexer, extension);
+}
+
 /// Is a span of this kind already open in the CURRENT scope?
 ///
 /// Corpus 471: an opener of a kind already open is content, bare or braced
@@ -20746,7 +20756,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     if (valid_symbols[HARD_LINE_BREAK] && lexer->lookahead == '\\') {
       advance(s, lexer);
       mark_end(s, lexer);
-      if (extension_closes_here(s, lexer) || lexer->eof(lexer) || at_line_end(lexer)) {
+      if (lexer->eof(lexer) || at_line_end(lexer) || extension_closes_at_end(s, lexer)) {
         lexer->result_symbol = HARD_LINE_BREAK;
         return true;
       }
