@@ -16777,8 +16777,9 @@ static bool extension_line_ends_block(Scanner *s, BracketProbe *probe, uint16_t 
 // A note on a shorter text would only keep equal parse versions apart.
 #define LONG_MARK_PROBE 128
 
-// In `unclosable_kinds`: a long probe in this row left no note, and neither
-// would the next, so a literal mark does not ask again.
+// In `unclosable_kinds`: a probe in this row left no note, so a literal mark
+// does not ask again. In a row of short cells each probe would cost the next
+// column read a reread of the line.
 #define NO_ROW_NOTES (1u << 15)
 
 // The `|` behind the probed text ends the cell: nothing in the text, and
@@ -18562,7 +18563,7 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
         // In a row the brace itself asks: its token is then text of its own.
         s->no_closer_kinds &= (uint16_t)~NO_BRACED_COMMENT_CLOSER;
       }
-      if (s->probe_reach > LONG_MARK_PROBE && find_block(s, TABLE_ROW) && s->no_closer_kinds == kinds &&
+      if (s->probe_reach && find_block(s, TABLE_ROW) && s->no_closer_kinds == kinds &&
           s->closer_ahead_kinds == ahead && s->unclosable_kinds == unclosable)
         s->unclosable_kinds |= NO_ROW_NOTES;
     }

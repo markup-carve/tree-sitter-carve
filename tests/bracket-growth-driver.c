@@ -85,6 +85,8 @@ static const Shape SHAPES[] = {
     {"underscores behind quotes in a cell", "| ", "a '_a ", " |\n"},
     {"underscores behind code in a cell", "| ", "`c`_a ", " |\n"},
     {"underscores behind footnotes in a cell", "| ", "[^n]_a ", " |\n"},
+    {"marks in short cells", "| ", "~|_", " |\n"},
+    {"glued marks in short cells", "| ", "=|_", " |\n"},
     {"extensions with an unclosed star", "", ":x[*a] ", "\n"},
     {"stars before unclosed destinations (#853)", "", "*a [b](", "\n", .limit = 6},
     {"underscores before unclosed destinations (#853)", "", "_a [b](", "\n", .limit = 6},
