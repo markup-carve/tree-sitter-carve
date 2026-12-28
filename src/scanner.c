@@ -16765,6 +16765,8 @@ static void skipped_opaque_run(Scanner *s, BracketProbe *probe, uint32_t start, 
 
 // How far the second read of `probe_bare_closer_skips_brackets` goes.
 #define COMMENT_CLOSER_REACH 4096
+// What a longer comment counts toward that reach.
+#define COMMENT_REACH_WEIGHT 64
 
 // The probed character at `at` stands on a comment-only line below the opener.
 static bool probe_on_comment_line(Scanner *s, const BracketProbe *probe, uint32_t at) {
@@ -16777,6 +16779,15 @@ static bool probe_on_comment_line(Scanner *s, const BracketProbe *probe, uint32_
                         text[line + 1].character == ' '))) ++line;
   return line + 2 <= at && text[line].character == '%' && text[line + 1].character == '%' &&
          text[line + 2].character != '%';
+}
+
+// Reads the rest of a comment line. Its length alone never uses up `limit`.
+static void probe_pass_comment(Scanner *s, BracketProbe *probe, uint32_t *limit) {
+  TSLexer *lexer = &probe->lexer;
+  uint32_t start = probe->position;
+  while (!lexer->eof(lexer) && !at_line_end(lexer)) advance(s, lexer);
+  uint32_t length = probe->position - start;
+  if (*limit && length > COMMENT_REACH_WEIGHT) *limit += length - COMMENT_REACH_WEIGHT;
 }
 
 // `limit` 0 reads as the tokens are read and leaves the closer's index in
@@ -16883,17 +16894,15 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
     }
     if (limit && c == '%' && previous == '\n') {
       uint32_t start = probe->position;
-      uint32_t base = s->col_base;
-      while (!lexer->eof(lexer) && !at_line_end(lexer)) {
-        if (probe->position > limit) return false;
-        advance(s, lexer);
-      }
+      uint32_t base = s->col_base, reach = limit;
+      probe_pass_comment(s, probe, &limit);
       if (probe_on_comment_line(s, probe, probe->position)) {
         previous = ' ';
         continue;
       }
       bracket_probe_rewind(probe, start);
       s->col_base = base;
+      limit = reach;
     }
     // `previous` looks through a braced comment, which starts no line comment;
     // the second read asks the source itself.
@@ -16903,10 +16912,7 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
       // A line comment takes the rest of its line, closers included, and the
       // span stays open past it (C2-I-024).
       if (lexer->lookahead == '%') {
-        while (!lexer->eof(lexer) && !at_line_end(lexer)) {
-          if (limit && probe->position > limit) return false;
-          advance(s, lexer);
-        }
+        probe_pass_comment(s, probe, &limit);
         previous = ' ';
         continue;
       }
