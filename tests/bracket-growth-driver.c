@@ -1,7 +1,8 @@
 // Parse time of long `[` runs grows linearly (#770): each shape at 16k
 // characters may cost at most RATIO_LIMIT times its 4k time (a shape may set
-// its own sizes and limit). A quadratic path costs about 16x. One parser is reused, as an editor does, and each
-// size keeps its fastest of ROUNDS parses so a busy runner does not fail it.
+// its own sizes and limit). A quadratic path costs about 16x. One parser is
+// reused, as an editor does, and each size keeps its fastest of ROUNDS parses
+// so a busy runner does not fail it.
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
