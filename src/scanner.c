@@ -16774,13 +16774,24 @@ static bool extension_line_ends_block(Scanner *s, BracketProbe *probe, uint16_t 
   return ends;
 }
 
-// The payload before `end` holds no character that can hide a bracket.
+// Each bracket of the payload before `end` pairs with one that every reader
+// pairs it with: no character hides a bracket, and no pair closes inside a
+// destination that opened in it.
 static bool payload_brackets_paired(const BracketProbe *probe, uint32_t end) {
-  for (uint32_t i = 0; i < end; ++i) {
-    int32_t c = probe->characters.contents[i].character;
-    if (c == '\n' || c == '\r' || (c > 0 && c < 0x80 && strchr("\\`<{%\"'", c))) return false;
+  const BracketProbeCharacter *text = probe->characters.contents;
+  Array(int32_t) open;
+  array_init(&open);
+  bool paired = true;
+  for (uint32_t i = 0; paired && i < end; ++i) {
+    int32_t c = text[i].character;
+    int32_t top = open.size ? *array_back(&open) : 0;
+    if (c == '[' || (c == '(' && (top == '(' || (i && text[i - 1].character == ']')))) array_push(&open, c);
+    else if (c == ']') paired = top == '[' && array_pop(&open);
+    else if (c == ')' && top == '(') (void)array_pop(&open);
+    else if (c == '\n' || c == '\r' || (c > 0 && c < 0x80 && strchr("\\`<{%\"'", c))) paired = false;
   }
-  return true;
+  array_delete(&open);
+  return paired;
 }
 
 // Extension payloads close at the `]` at bracket depth zero, or at the first
@@ -17498,6 +17509,13 @@ static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char b
   if (last_on_line)
     *last_on_line = closer && !s->probe_skipped_opaque && !s->probe_crossed_line &&
                     closer_last_on_line(s, &probe.lexer, bare);
+  if (!closer && s->probe_reached_end && probe.extension_cut) {
+    // A parse version that takes the extension's closer as text reads on to the
+    // line end, where `unclosable_kinds` ends.
+    probe.extension_cut = false;
+    bracket_probe_rewind(&probe, probe.position);
+    while (!probe.lexer.eof(&probe.lexer) && !at_line_end(&probe.lexer)) advance(s, &probe.lexer);
+  }
   s->probe_line_comment = probe_comment_between(&probe, 0, probe.characters.size);
   s->probe_unclosable = !closer && s->probe_reached_end && probe.characters.size > LONG_MARK_PROBE &&
                         no_mark_closes(&probe, bare);
@@ -20333,8 +20351,6 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
     if (crossed || lexer->result_symbol == NEWLINE_INLINE) {
       s->link_tail_note = s->link_tail_open_line = s->link_tail_open_first = false;
       s->cut_tail_note = 0;
-      // A parse version that takes an extension's closer as text reads on past
-      // the text its probe saw.
       if (find_inline(s, EXTENSION)) s->unclosable_kinds = 0;
       s->closer_ahead_kinds = 0;
       // A span probe reads on to the paragraph end, so a later line reads a
