@@ -58,6 +58,8 @@ static const Shape SHAPES[] = {
     {"unclosed image brackets around a line comment", "", "![a [b] %% c]\n", "\n"},
     {"image openers behind a star and a comment", "*", "![a* %% b\n", "\n"},
     {"stars before unclosed images with comments", "", "*x ![a* %% b\n", "\n"},
+    {"refused notes with an opener in code", "", "^[ [^[b]] x `[` ", "\n"},
+    {"unclosed images behind a star", "*", "![a ", "\n"},
     {"notes with a bracket in code", "", "^[a `[` b] ", "\n"},
     {"refused notes with a closer in code", "", "^[a `]` b ", "\n"},
     {"refused ^[ [^[b]] notes with code", "", "^[ [^[b]] x `q` ", "\n"},
