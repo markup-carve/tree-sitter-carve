@@ -10500,8 +10500,17 @@
           "value": "<"
         },
         {
-          "type": "SYMBOL",
-          "name": "_autolink_body"
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_autolink_body"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "_autolink_body_ahead"
+            }
+          ]
         },
         {
           "type": "STRING",
@@ -15523,6 +15532,10 @@
     {
       "type": "SYMBOL",
       "name": "_image_text"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_autolink_body_ahead"
     }
   ],
   "inline": [

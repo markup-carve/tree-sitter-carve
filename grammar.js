@@ -2638,7 +2638,8 @@ module.exports = grammar({
 
     // `autolink = '<', (url_autolink | email_autolink), '>'`. The body outranks
     // a glued mention, which otherwise took `a@b.com` from `<a@b.com>`.
-    autolink: ($) => seq("<", $._autolink_body, ">"),
+    autolink: ($) =>
+      seq("<", choice($._autolink_body, $._autolink_body_ahead), ">"),
     _autolink_body: (_) =>
       token.immediate(prec(2, choice(AUTOLINK_URL, AUTOLINK_EMAIL))),
 
@@ -4032,5 +4033,8 @@ module.exports = grammar({
     // takes, and a run of its alt text up to an escape, line end or closer.
     $._image_text_mark_begin,
     $._image_text,
+    // Never emitted: valid only right behind a `<`, where an autolink's body
+    // may start.
+    $._autolink_body_ahead,
   ],
 });

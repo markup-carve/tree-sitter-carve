@@ -378,10 +378,11 @@ typedef enum {
   OPENER_ATTRIBUTE_BEGIN,
   IMAGE_TEXT_MARK_BEGIN,
   IMAGE_TEXT,
+  AUTOLINK_BODY_AHEAD,
 } TokenType;
 
 // The size of `valid_symbols`, for the copies that edit one entry.
-#define EXTERNAL_TOKEN_COUNT (IMAGE_TEXT + 1)
+#define EXTERNAL_TOKEN_COUNT (AUTOLINK_BODY_AHEAD + 1)
 
 // The different blocks in Carve that we track,
 // in order to match or close them properly.
@@ -19135,7 +19136,7 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
     // part of (a glued mention, a tag, a keyword) reachable.
     //
     // Except a long word that ends at whitespace, or at punctuation that glues
-    // to no word where no `>` can close an autolink around both, and holds no
+    // to no word where no autolink can span both, and holds no
     // keyword: no such token can start inside it, and declining makes this
     // reader and the internal lexer each reread the rest of the word at every
     // character. It is taken whole, with the state this call started from.
@@ -19148,9 +19149,9 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
     if (s->advances - run_start >= LONG_WORD && !keyword && seed_prev == 0 &&
         replay_count == 0 && (at_space || at_punctuation)) {
       mark_end(s, lexer);
-      // An autolink may span the word and its punctuation.
+      // Right behind a `<` an autolink may span the word and its punctuation.
       bool autolink = false;
-      while (!at_space && !lexer->eof(lexer) && !at_line_end(lexer) &&
+      while (!at_space && valid_symbols[AUTOLINK_BODY_AHEAD] && !lexer->eof(lexer) && !at_line_end(lexer) &&
              lexer->lookahead != ' ' && lexer->lookahead != '\t' && lexer->lookahead != '<') {
         autolink = autolink || lexer->lookahead == '@' || lexer->lookahead == ':';
         if (lexer->lookahead == '>') {
@@ -19160,6 +19161,7 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
         advance(s, lexer);
       }
       tree_sitter_carve_external_scanner_deserialize(s, s->entry_state, s->entry_length);
+      s->mid_line = true;
       lexer->result_symbol = LITERAL_RUN;
       return 1;
     }

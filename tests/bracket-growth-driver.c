@@ -61,6 +61,13 @@ static const Shape SHAPES[] = {
     {"refused ^[ [^[b]] notes with code", "", "^[ [^[b]] x `q` ", "\n"},
     {"glued ^[^ notes with code in a row", "| ", "^[^[b] x `q` ", " |\n"},
     {"a long word before a period", "See ", "abc123def0", ".pdf\n"},
+    // Words of 260 characters, the scanner's LONG_WORD and more.
+    {"long words joined by periods (#844)", "",
+     "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij"
+     "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij"
+     "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij"
+     "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij.",
+     "\n"},
 };
 
 static char *build(const Shape *shape, size_t chars, uint32_t *length) {
