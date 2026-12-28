@@ -14081,6 +14081,8 @@ static bool close_paragraph_after_quote(Scanner *s, TSLexer *lexer,
         if (erased) s->erasable_line = true;
         return !erased;
       }
+      // Ticks that open no fence start inline code, a lazy line.
+      if (lead == '`') return consume_fence_run(s, line, '`') >= 3 && code_fence_info_is_modeled(s, line);
       // A term or description line interrupts only at an open description
       // list's column (C2-B-016); a colon fence always does.
       if (lead == ':' && !(find_list(s) && find_list(s)->type == LIST_DEFINITION)) {

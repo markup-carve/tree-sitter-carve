@@ -1,0 +1,90 @@
+================================================================================
+C2-B-024: inline code at column 0 behind a comment line stays in the footnote
+================================================================================
+[^n]: *a
+%% b*
+`x`*
+--------------------------------------------------------------------------------
+
+(document
+  (footnote
+    (footnote_marker_begin)
+    (reference_label)
+    (footnote_marker_end)
+    (footnote_content
+      (paragraph
+        (strong
+          (strong_begin)
+          (content
+            (comment_line)
+            (verbatim
+              (verbatim_marker_begin)
+              (content)
+              (verbatim_marker_end)))
+          (strong_end))))))
+
+================================================================================
+C2-B-024: inline code below a footnote item's paragraph is a lazy line
+================================================================================
+[^n]: a
+``x`` y
+
+[^m]: - a
+`x`
+--------------------------------------------------------------------------------
+
+(document
+  (footnote
+    (footnote_marker_begin)
+    (reference_label)
+    (footnote_marker_end)
+    (footnote_content
+      (paragraph
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end)))))
+  (footnote
+    (footnote_marker_begin)
+    (reference_label)
+    (footnote_marker_end)
+    (footnote_content
+      (list
+        (list_item
+          (list_marker_dash)
+          (list_item_content
+            (paragraph
+              (verbatim
+                (verbatim_marker_begin)
+                (content)
+                (verbatim_marker_end)))))))))
+
+================================================================================
+A run of three ticks that opens no fence stays, a fence ends the note
+================================================================================
+[^n]: a
+``` x` y
+
+[^m]: a
+```
+x
+```
+--------------------------------------------------------------------------------
+
+(document
+  (footnote
+    (footnote_marker_begin)
+    (reference_label)
+    (footnote_marker_end)
+    (footnote_content
+      (paragraph)))
+  (footnote
+    (footnote_marker_begin)
+    (reference_label)
+    (footnote_marker_end)
+    (footnote_content
+      (paragraph)))
+  (code_block
+    (code_block_marker_begin)
+    (code)
+    (code_block_marker_end)))
