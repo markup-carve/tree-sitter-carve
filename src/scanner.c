@@ -3651,8 +3651,12 @@ typedef struct {
   uint32_t bracket_close;
   // The probe reads an image's alt text.
   bool image_text;
+  // An image's alt text behind a comment closed nowhere; asked once per probe.
+  bool no_image_behind_comment;
   // The probe reads a note's content, where a caret pair is no atom.
   bool note_text;
+  // A blank stands before the probed text: a `%%` at its start is a comment.
+  bool after_blank;
   int32_t *host_previous;
   bool *host_crossed_line;
   uint32_t *host_newlines;
@@ -16063,7 +16067,9 @@ static bool probe_scan_until_bracket_close(Scanner *s, TSLexer *lexer,
   }
   BracketProbe *reader = probe ? probe : track ? track->probe : NULL;
   unsigned depth = 0;
-  int32_t last = '[';
+  // The caller may have skipped the blanks behind the `[`.
+  bool blank = reader ? reader->after_blank : s->host_previous == ' ' || s->host_previous == '\t';
+  int32_t last = blank ? ' ' : '[';
   while (!lexer->eof(lexer)) {
     if (track && track->bounded && track->probe->position > track->bound) return false;
     if (top && scan_span_end_marker(s, lexer, *top)) {
@@ -16396,9 +16402,11 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
       array_push(&open, at);
     } else if (c == '\\') {
       advance(s, lexer);
-      if (!lexer->eof(lexer)) advance(s, lexer);
-    } else if (c == '%' && probe->position > 0 &&
-               iswspace_ascii(probe->characters.contents[probe->position - 1].character)) {
+      // A line end stays for the paragraph check.
+      if (!lexer->eof(lexer) && !at_line_end(lexer)) advance(s, lexer);
+    } else if (c == '%' &&
+               (probe->position ? iswspace_ascii(probe->characters.contents[probe->position - 1].character)
+                                : probe->after_blank)) {
       // A line comment takes every closer on its line (C2-I-023, C2-I-024);
       // an image's alt text is source (C2-I-074).
       advance(s, lexer);
@@ -16791,6 +16799,34 @@ static void probe_pass_comment(Scanner *s, BracketProbe *probe, uint32_t *limit)
   if (*limit && length > COMMENT_REACH_WEIGHT) *limit += length - COMMENT_REACH_WEIGHT;
 }
 
+// Behind the `[` of an `![` whose closer a line comment took: an image's alt
+// text is source (C2-I-074), so it may close at that `]`.
+static bool probe_image_behind_comment(Scanner *s, BracketProbe *probe, uint32_t text) {
+  const BracketProbeCharacter *read = probe->characters.contents;
+  if (probe->no_image_behind_comment || text < 2 || read[text - 2].character != '!' ||
+      (text > 2 && read[text - 3].character == '\\')) return false;
+  probe->characters.contents[text - 1].bracket_known = false;
+  probe->image_text = true;
+  bool closed = scan_qualified_bracket_close(s, probe, NULL);
+  probe->image_text = false;
+  if (closed) {
+    TSLexer *lexer = &probe->lexer;
+    advance(s, lexer);
+    if (lexer->lookahead == '(') {
+      advance(s, lexer);
+      closed = probe_scan_inline_link_tail(s, lexer, 0, NULL, NULL, probe);
+    } else {
+      closed = lexer->lookahead == '[' && link_label_ahead(s, lexer);
+    }
+    if (closed) advance(s, lexer);
+  }
+  if (closed) return true;
+  // Its pairs ignore comments, which every later reader minds.
+  for (uint32_t i = text - 1; i < probe->characters.size; ++i) probe->characters.contents[i].bracket_known = false;
+  probe->no_image_behind_comment = true;
+  return false;
+}
+
 // `limit` 0 reads as the tokens are read and leaves the closer's index in
 // `closer_at`. Otherwise the read passes whole comment lines, up to `limit`.
 static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
@@ -17123,6 +17159,15 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
             s->col_base = tail_base;
           } else if (boundary) return false;
         }
+        skipped_opaque_run(s, probe, restart, bare);
+        previous = 'x';
+        ++characters;
+        continue;
+      }
+      bracket_probe_rewind(probe, restart);
+      s->col_base = base;
+      if (previous == '!' && probe_image_behind_comment(s, probe, restart)) {
+        s->probe_skipped_opaque = true;
         skipped_opaque_run(s, probe, restart, bare);
         previous = 'x';
         ++characters;
@@ -18629,9 +18674,11 @@ static bool parse_inline_note_tie_break(Scanner *s, TSLexer *lexer, const bool *
   if (lexer->lookahead != '[') return false;
   advance(s, lexer);
   mark_end(s, lexer);
+  bool blank = lexer->lookahead == ' ' || lexer->lookahead == '\t';
   while (lexer->lookahead == ' ' || lexer->lookahead == '\t') advance(s, lexer);
   if (lexer->lookahead == ']') return false;
   BracketProbe probe = bracket_probe_new(s, lexer);
+  probe.after_blank = blank;
   uint32_t base = s->col_base;
   bool plain = note_probe(s, &probe, 0);
   s->col_base = base;
@@ -18669,6 +18716,7 @@ static bool parse_inline_note_after_caret(Scanner *s, TSLexer *lexer) {
   // (spec corpus 307). The content rule alone does not refuse `^[ ]` - a run
   // of whitespace satisfies it - so the spaces are skipped here and the `]`
   // behind them is what decides.
+  bool blank = lexer->lookahead == ' ' || lexer->lookahead == '\t';
   while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
     advance(s, lexer);
   }
@@ -18677,6 +18725,7 @@ static bool parse_inline_note_after_caret(Scanner *s, TSLexer *lexer) {
   }
   if (in_caption(s) && !find_inline(s, EXTENSION)) {
     BracketProbe probe = bracket_probe_new(s, lexer);
+    probe.after_blank = blank;
     uint32_t base = s->col_base;
     bool closed = probe_scan_until_bracket_close(s, &probe.lexer, NULL, &probe, NULL);
     s->col_base = base;

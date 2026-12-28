@@ -1,0 +1,135 @@
+================================================================================
+C2-I-024: a comment behind the note's first space takes the closer
+================================================================================
+
+^[`[` ^[ %% ]
+
+= End
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (verbatim
+      begin_marker: (verbatim_marker_begin)
+      content: (content)
+      end_marker: (verbatim_marker_end))
+    (trailing_comment))
+  (section
+    heading: (heading
+      marker: (marker)
+      content: (content))))
+
+================================================================================
+C2-I-024: the same in a table cell
+================================================================================
+
+| ^[`[` ^[ %% ] |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (verbatim
+          begin_marker: (verbatim_marker_begin)
+          content: (content)
+          end_marker: (verbatim_marker_end))
+        (trailing_comment)))))
+
+================================================================================
+C2-I-074: a mark before a line comment in an image's text closes no span
+================================================================================
+
+*a ![b* %% c](u)
+
+= End
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_image
+      description: (image_description)
+      destination: (inline_link_destination)))
+  (section
+    heading: (heading
+      marker: (marker)
+      content: (content))))
+
+================================================================================
+C2-I-074: the span closes behind such an image
+================================================================================
+
+*a ![b* %% c](u) d* e
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      begin_marker: (strong_begin)
+      content: (content
+        (inline_image
+          description: (image_description)
+          destination: (inline_link_destination)))
+      end_marker: (strong_end))))
+
+================================================================================
+C2-I-089: a note ends at a blank line behind a hard break
+================================================================================
+
+^[a\
+
+`[`]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (hard_line_break))
+  (paragraph
+    (verbatim
+      begin_marker: (verbatim_marker_begin)
+      content: (content)
+      end_marker: (verbatim_marker_end))))
+
+================================================================================
+C2-I-069: a link's text ends at a blank line behind a hard break
+================================================================================
+
+[a\
+
+b](u)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (hard_line_break))
+  (paragraph))
+
+================================================================================
+C2-I-024: a comment behind a note's first space takes its only closer
+================================================================================
+
+^[ %% ](u)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (trailing_comment)))
+
+================================================================================
+C2-I-024: a star before an unclosed image and note stays text
+================================================================================
+
+*![a^[ %% `](u)*
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (trailing_comment)))

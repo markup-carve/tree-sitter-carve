@@ -56,6 +56,8 @@ static const Shape SHAPES[] = {
     {"caret pairs behind \\^[ in a row (#796)", "| ", "\\^[ ^[b] x ", " |\n"},
     {"image brackets around a line comment", "", "![a %% b] c\n", "\n"},
     {"unclosed image brackets around a line comment", "", "![a [b] %% c]\n", "\n"},
+    {"image openers behind a star and a comment", "*", "![a* %% b\n", "\n"},
+    {"stars before unclosed images with comments", "", "*x ![a* %% b\n", "\n"},
     {"notes with a bracket in code", "", "^[a `[` b] ", "\n"},
     {"refused notes with a closer in code", "", "^[a `]` b ", "\n"},
     {"refused ^[ [^[b]] notes with code", "", "^[ [^[b]] x `q` ", "\n"},
