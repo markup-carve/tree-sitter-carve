@@ -1,0 +1,256 @@
+================================================================================
+C2-I-089: an extension's brackets are no label in a note
+================================================================================
+
+^[a ` :k[x][y[z]]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
+
+================================================================================
+C2-I-089: an extension and literal brackets leave a note open
+================================================================================
+
+^[`]` :k[a][b[c] d]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (verbatim
+      (verbatim_marker_begin)
+      (content)
+      (verbatim_marker_end))
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
+
+================================================================================
+C2-I-005: code behind an extension closes with the note
+================================================================================
+
+^[`x` :k[a][`][`]`]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_note
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end))
+        (extension_inline
+          (extension_marker_begin)
+          (content))
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end))))))
+
+================================================================================
+C2-B-154: a line below a heading holds no closer of its note
+================================================================================
+
+# ^[`]` a
+  b
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (heading
+      (marker)
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end))))))
+
+================================================================================
+C2-B-154: the next heading ends an open note
+================================================================================
+
+# x ^[`]` a
+# b
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (heading
+      (marker)
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end)))))
+  (section
+    (heading
+      (marker)
+      (content))))
+
+================================================================================
+C2-B-154: a note behind an open bracket goes on in the next line
+================================================================================
+
+# [a ^[`]` b
+  c]
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (heading
+      (marker)
+      (content
+        (inline_note
+          (content
+            (verbatim
+              (verbatim_marker_begin)
+              (content)
+              (verbatim_marker_end))))))))
+
+================================================================================
+C2-B-154: a heading in a list item ends above the item's text
+================================================================================
+
+- # a ^[`]` b
+  c]
+
+--------------------------------------------------------------------------------
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (heading
+          (marker)
+          (content
+            (verbatim
+              (verbatim_marker_begin)
+              (content)
+              (verbatim_marker_end))))
+        (paragraph)))))
+
+================================================================================
+C2-I-089: a star in a note closes nothing outside it
+================================================================================
+
+*x ^[b* c]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_note
+      (content))))
+
+================================================================================
+C2-I-089: a star closes behind a note that holds one
+================================================================================
+
+*x ^[b* c] d*
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (inline_note
+          (content)))
+      (strong_end))))
+
+================================================================================
+C2-I-089: an image and parentheses in a note behind a star
+================================================================================
+
+*^[![a][r](b*])
+
+[r]: u
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_note
+      (content
+        (full_reference_image
+          (image_description)
+          (link_label)))))
+  (link_reference_definition
+    (link_label)
+    (link_destination)))
+
+================================================================================
+C2-I-089: a star closes in brackets behind an escaped caret
+================================================================================
+
+*x \^[b* c]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (backslash_escape))
+      (strong_end))))
+
+================================================================================
+C2-I-074: a comment sign in alt text hides no closer of a note
+================================================================================
+
+^[`]` ![c %% d](u)]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_note
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end))
+        (inline_image
+          (image_description)
+          (inline_link_destination))))))
+
+================================================================================
+C2-I-024: a comment in a caret label takes its closer
+================================================================================
+
+^[`]` a [^ %%]](u)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (verbatim
+      (verbatim_marker_begin)
+      (content)
+      (verbatim_marker_end))
+    (trailing_comment)))
+
+================================================================================
+C2-I-024: a comment in a caret label takes a link's closer
+================================================================================
+
+[a [^ %%]](u)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (trailing_comment)))

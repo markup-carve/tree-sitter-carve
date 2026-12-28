@@ -64,6 +64,8 @@ static const Shape SHAPES[] = {
     {"refused notes with a closer in code", "", "^[a `]` b ", "\n"},
     {"refused ^[ [^[b]] notes with code", "", "^[ [^[b]] x `q` ", "\n"},
     {"glued ^[^ notes with code in a row", "| ", "^[^[b] x `q` ", " |\n"},
+    {"stars before notes that hold one", "", "*x ^[b* c] ", "\n"},
+    {"unclosed stars in and before notes", "", "*x ^[*b c] ", "\n"},
     {"a long word before a period", "See ", "abc123def0", ".pdf\n"},
     // Words of 260 characters, the scanner's LONG_WORD and more.
     {"long words joined by periods (#844)", "",
