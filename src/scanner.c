@@ -3862,13 +3862,15 @@ static void bracket_probe_advance(TSLexer *lexer, bool skip) {
     uint32_t line_depth = previous == '\n' || previous == '\r' ? 0
         : before->line_depth + (previous == '[' && !before->escaped) -
               (previous == ']' && !before->escaped && before->line_depth);
+    bool backslashed = previous == '\\' && !before->escaped;
+    // The push may move the array, so `before` is not read behind it.
     array_push(&probe->characters, ((BracketProbeCharacter){
       .character = probe->host->lookahead, .row_ticks = probe->row_ticks,
       .escaped_pipe = probe->escaping, .range_start = range_start,
       .column = column, .column_absolute = absolute,
       .row_first_line = row_first_line,
       .newlines = newlines, .closers = closers,
-      .line_depth = line_depth, .escaped = previous == '\\' && !before->escaped}));
+      .line_depth = line_depth, .escaped = backslashed}));
   }
   ++probe->position;
   int32_t character = probe->characters.contents[probe->position].character;
