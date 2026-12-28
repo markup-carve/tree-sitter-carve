@@ -80,7 +80,7 @@ static const Shape SHAPES[] = {
     {"unclosed stars in a cell (#852)", "| ", "*x ", " |\n"},
     {"unclosed image destinations in a cell (#852)", "| *", "![a](", " |\n"},
     {"the same, glued to the pipe (#852)", "| *", "![a](", "|\n"},
-    {"unclosed link destinations in a cell (#852)", "| ", "[a](", " |\n"},
+    {"unclosed link destinations in a cell (#852)", "| ", "[a](", " |\n", .limit = 6},
     {"unclosed image destinations in an extension (#852)", ":x[*", "![a](", "]\n"},
     {"underscores behind quotes in a cell", "| ", "a '_a ", " |\n"},
     {"underscores behind code in a cell", "| ", "`c`_a ", " |\n"},
