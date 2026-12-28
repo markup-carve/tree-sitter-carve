@@ -151,3 +151,15 @@ An open destination before an autolink opener in an outer bracket
 
 (document
   (paragraph))
+
+================================================================================
+Two open destinations before a line that holds a third
+================================================================================
+[[]([](u
+[^[](
+]()
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))

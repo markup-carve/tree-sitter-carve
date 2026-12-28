@@ -3698,6 +3698,8 @@ typedef struct {
   bool tail_eof;
   char tail_closerless;
   uint32_t tail_from, tail_to, tail_span;
+  // Behind the last parenthesis read there, 0 where it held none.
+  uint32_t tail_parens_to;
   // No `](` stands before `tail_searched`, or, where `tail_found`, the first is there.
   uint32_t tail_searched;
   bool tail_found;
@@ -17555,6 +17557,13 @@ static bool first_link_tail(BracketProbe *reader, uint32_t start) {
   return !reader->tail_found || reader->tail_searched + 2 >= start;
 }
 
+// The destination at `start` runs to the line end with no parenthesis.
+static void note_open_link_tail(Scanner *s, BracketProbe *reader, uint32_t start) {
+  if (s->host_crossed_line) return;
+  s->link_tail_open_line = true;
+  if (first_link_tail(reader, start)) s->link_tail_open_first = true;
+}
+
 // A quote stands behind the space the probe is at.
 static bool link_title_follows(Scanner *s, BracketProbe *reader) {
   uint32_t at = reader->position;
@@ -17609,7 +17618,7 @@ static bool probe_scan_inline_link_tail(Scanner *s, TSLexer *lexer, char bare, b
   // How far behind the `(` the read stands, the open parentheses' places, and
   // the widest pair closed.
   uint32_t read = 1, widest = 0;
-  bool any_paren = false;
+  uint32_t parens_to = 0;
   Array(uint32_t) open;
   array_init(&open);
   while (!lexer->eof(lexer) && !at_line_end(lexer) &&
@@ -17620,6 +17629,7 @@ static bool probe_scan_inline_link_tail(Scanner *s, TSLexer *lexer, char bare, b
         (!ends_at_eof || (open.size && read - open.contents[0] > reach))) {
       array_delete(&open);
       s->link_tail_at_line_end = !ends_at_eof;
+      if (covered && !ends_at_eof && start >= reader->tail_parens_to) note_open_link_tail(s, reader, start);
       // With no closer met the caller reads on from here, so stand where the
       // whole read ends.
       if (closerless) bracket_probe_rewind(reader, reader->tail_to);
@@ -17636,12 +17646,13 @@ static bool probe_scan_inline_link_tail(Scanner *s, TSLexer *lexer, char bare, b
       }
       escaped = false;
     } else if (lexer->lookahead == '(') {
-      any_paren = true;
+      parens_to = start + read;
       array_push(&open, read);
       ++depth;
     } else if (lexer->lookahead == ')') {
       uint32_t at = array_pop(&open);
       if (read - at > widest) widest = read - at;
+      parens_to = start + read;
       --depth;
     }
     advance(s, lexer);
@@ -17659,6 +17670,7 @@ static bool probe_scan_inline_link_tail(Scanner *s, TSLexer *lexer, char bare, b
       reader->tail_from = start;
       reader->tail_to = reader->position;
       reader->tail_span = widest;
+      reader->tail_parens_to = parens_to;
     }
     // The note answers for every destination from the token on, so this one has
     // to be the first: an earlier one may still close.
@@ -17670,10 +17682,7 @@ static bool probe_scan_inline_link_tail(Scanner *s, TSLexer *lexer, char bare, b
     }
   }
   if (depth != 0) return false;
-  if (at_line_end(lexer) && !any_paren && !s->host_crossed_line) {
-    s->link_tail_open_line = true;
-    if (first_link_tail(reader, start)) s->link_tail_open_first = true;
-  }
+  if (at_line_end(lexer) && !parens_to) note_open_link_tail(s, reader, start);
   if (lexer->lookahead == ')') {
     return true;
   }
