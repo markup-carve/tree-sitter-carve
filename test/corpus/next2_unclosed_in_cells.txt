@@ -230,3 +230,78 @@ Two open destinations before a line whose third ends at a space
 
 (document
   (paragraph))
+
+================================================================================
+A span in an extension takes the closer of a note open around it
+================================================================================
+:x[[ ^[*^[*]]*]]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_note
+          (content
+            (strong
+              (strong_begin)
+              (content
+                (inline_note
+                  (content)))
+              (strong_end))))))))
+
+================================================================================
+A long cell goes on behind a pipe in an inline note
+================================================================================
+| *a aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ^[a|b] *x* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (inline_note
+          (content))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+A long cell goes on behind a pipe in an attribute value
+================================================================================
+| *a b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b c{a="|"} *x* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+A long cell goes on behind a pipe in a link title
+================================================================================
+| *a b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b [c](/u "a|b") *x* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (strong
+          (strong_begin)
+          (content
+            (inline_link
+              (link_text)
+              (inline_link_destination
+                (link_title))))
+          (strong_end))))))

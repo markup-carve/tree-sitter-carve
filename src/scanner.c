@@ -903,16 +903,16 @@ typedef struct {
   bool bracket_label_follows;
   // A bare closer pinned its end before a probe read past a comment behind it.
   bool span_end_marked;
-  // The bare probe stopped at a closer of the enclosing span.
   // Characters the last bare closer probe read.
   uint32_t probe_reach;
+  // The bare probe stopped at a closer of the enclosing span.
   bool probe_scope_stop;
   // No mark of the probed kind in a long text the probe read can close.
   bool probe_unclosable;
   // The text the probe read holds a `%%`.
   bool probe_line_comment;
-  // The probe passed an inline note, whose `^[` may yet turn out to be text.
-  bool probe_passed_note;
+  // The `|` the probe stopped at may stand inside a construct (`probe_may_hide_pipe`).
+  bool probe_hides_pipe;
   // Where the first mark between two word characters stands, 0 for none, and
   // whether every opener before it meets it so.
   uint32_t probe_word_mark_at;
@@ -16775,8 +16775,9 @@ static bool extension_line_ends_block(Scanner *s, BracketProbe *probe, uint16_t 
 }
 
 // Each bracket of the payload before `end` pairs with one that every reader
-// pairs it with: no character hides a bracket, and no pair closes inside a
-// destination that opened in it.
+// pairs it with: no character hides a bracket, no pair closes inside a
+// destination that opened in it, and no note is open across a span, which
+// takes the note's `]` as text.
 static bool payload_brackets_paired(const BracketProbe *probe, uint32_t end) {
   const BracketProbeCharacter *text = probe->characters.contents;
   Array(int32_t) open;
@@ -16788,7 +16789,7 @@ static bool payload_brackets_paired(const BracketProbe *probe, uint32_t end) {
     if (c == '[' || (c == '(' && (top == '(' || (i && text[i - 1].character == ']')))) array_push(&open, c);
     else if (c == ']') paired = top == '[' && array_pop(&open);
     else if (c == ')' && top == '(') (void)array_pop(&open);
-    else if (c == '\n' || c == '\r' || (c > 0 && c < 0x80 && strchr("\\`<{%\"'", c))) paired = false;
+    else if (c == '\n' || c == '\r' || (c == '^' && text[i + 1].character == '[') || (c > 0 && c < 0x80 && strchr("\\`<{%\"'", c))) paired = false;
   }
   array_delete(&open);
   return paired;
@@ -17066,7 +17067,6 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
   s->probe_skipped_opaque = false;
   s->probe_opaque_holds_bare = false;
   s->probe_word_mark = false;
-  s->probe_passed_note = false;
   s->probe_word_mark_at = 0;
   s->probe_plain_word_mark = false;
   s->probe_scope_stop = false;
@@ -17405,7 +17405,6 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
         }
         // An opener in the note asks in the note's own scope, so its marks leave the answer valid.
         if (!inline_note) skipped_opaque_run(s, probe, restart, bare);
-        else s->probe_passed_note = true;
         previous = 'x';
         ++characters;
         continue;
@@ -17489,6 +17488,18 @@ static bool closer_last_on_line(Scanner *s, TSLexer *lexer, char bare) {
   return true;
 }
 
+// The `|` that ends the text may stand in a note, a brace or a title, not
+// behind the cell.
+static bool probe_may_hide_pipe(const BracketProbe *probe) {
+  const BracketProbeCharacter *text = probe->characters.contents;
+  for (uint32_t i = 1; i < probe->characters.size; ++i) {
+    int32_t previous = text[i - 1].character, c = text[i].character;
+    if ((previous == '^' && c == '[') || (is_destination_space(previous) && (c == '"' || c == '\''))) return true;
+    if (previous == '{' && !(c > 0 && c < 0x80 && strchr("*_/~=^,-+", c))) return true;
+  }
+  return false;
+}
+
 // A note on a shorter text would only keep equal parse versions apart.
 #define LONG_MARK_PROBE 128
 
@@ -17509,15 +17520,21 @@ static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char b
   if (last_on_line)
     *last_on_line = closer && !s->probe_skipped_opaque && !s->probe_crossed_line &&
                     closer_last_on_line(s, &probe.lexer, bare);
+  bool read_all = true;
   if (!closer && s->probe_reached_end && probe.extension_cut) {
     // A parse version that takes the extension's closer as text reads on to the
-    // line end, where `unclosable_kinds` ends.
+    // line end, where `unclosable_kinds` ends. At most as far again: the text
+    // behind may hold many more extensions.
+    uint32_t limit = probe.characters.size > LONG_MARK_PROBE ? 2 * probe.characters.size : 0;
     probe.extension_cut = false;
     bracket_probe_rewind(&probe, probe.position);
-    while (!probe.lexer.eof(&probe.lexer) && !at_line_end(&probe.lexer)) advance(s, &probe.lexer);
+    while (probe.characters.size < limit && !probe.lexer.eof(&probe.lexer) && !at_line_end(&probe.lexer))
+      advance(s, &probe.lexer);
+    read_all = probe.lexer.eof(&probe.lexer) || at_line_end(&probe.lexer);
   }
+  s->probe_hides_pipe = probe_may_hide_pipe(&probe);
   s->probe_line_comment = probe_comment_between(&probe, 0, probe.characters.size);
-  s->probe_unclosable = !closer && s->probe_reached_end && probe.characters.size > LONG_MARK_PROBE &&
+  s->probe_unclosable = !closer && s->probe_reached_end && read_all && probe.characters.size > LONG_MARK_PROBE &&
                         no_mark_closes(&probe, bare);
   if (s->probe_word_mark_at) {
     const BracketProbeCharacter *mark = probe.characters.contents + s->probe_word_mark_at;
@@ -17580,11 +17597,11 @@ static bool bare_closer_ahead(Scanner *s, TSLexer *lexer, char bare, bool *combi
   bool bounded = !closer && s->probe_scope_stop && !s->probe_opaque_holds_bare;
   bool note = closer ? last_on_line
                      : (s->probe_reached_end && !s->probe_opaque_holds_bare) || s->probe_word_mark || bounded;
-  // A cell that goes on in a continuation row is read in pieces.
+  // A cell that goes on in a continuation row or behind a hidden `|` is read in pieces.
   // A line comment hides the marks behind it from this probe only where the
   // cell reads it as one.
-  bool pieces = in_row && s->probe_crossed_line;
-  if (pieces || (in_row && (s->probe_reach <= LONG_MARK_PROBE || s->probe_line_comment || s->probe_passed_note ||
+  bool pieces = in_row && (s->probe_crossed_line || s->probe_hides_pipe);
+  if (pieces || (in_row && (s->probe_reach <= LONG_MARK_PROBE || s->probe_line_comment ||
                             (!closer && s->probe_word_mark && !s->probe_plain_word_mark)))) note = false;
   if (s->probe_unclosable && !pieces) s->unclosable_kinds |= bit;
   // A short probe costs less than the answer of another scope that its note would replace.

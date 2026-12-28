@@ -82,6 +82,7 @@ static const Shape SHAPES[] = {
     {"the same, glued to the pipe (#852)", "| *", "![a](", "|\n"},
     {"unclosed link destinations in a cell (#852)", "| ", "[a](", " |\n"},
     {"unclosed image destinations in an extension (#852)", ":x[*", "![a](", "]\n"},
+    {"extensions with an unclosed star", "", ":x[*a] ", "\n"},
     {"stars before unclosed destinations (#853)", "", "*a [b](", "\n"},
     {"underscores before unclosed destinations (#853)", "", "_a [b](", "\n"},
     {"tildes before unclosed destinations (#853)", "", "~a [b](", "\n"},
