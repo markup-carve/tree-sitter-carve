@@ -14839,7 +14839,7 @@ static bool extension_closes_here(Scanner *s, TSLexer *lexer) {
     for (uint32_t i = s->open_inline->size; i-- > 0;) {
       Inline *e = *array_get(s->open_inline, i);
       if (e == extension) break;
-      if (e->type == SQUARE_BRACKET_SPAN || e->type == LITERAL_BRACKET) return false;
+      if (e->type == LITERAL_BRACKET) return false;
     }
   }
   return extension_close_newlines(extension) == s->host_newlines &&
@@ -16774,7 +16774,7 @@ static bool extension_line_ends_block(Scanner *s, BracketProbe *probe, uint16_t 
 static bool payload_brackets_paired(const BracketProbe *probe, uint32_t end) {
   for (uint32_t i = 0; i < end; ++i) {
     int32_t c = probe->characters.contents[i].character;
-    if (c == '\n' || c == '\r' || (c > 0 && c < 0x80 && strchr("\\`<{%^:$@#\"'", c))) return false;
+    if (c == '\n' || c == '\r' || (c > 0 && c < 0x80 && strchr("\\`<{%\"'", c))) return false;
   }
   return true;
 }
