@@ -623,7 +623,14 @@ enum {
   INLINE_COMBINED_FALLBACK = 1 << 1,
   // A strong span keeps a rejected combined opener literal until it closes.
   INLINE_SCOPED_COMBINED_LITERAL = 1 << 1,
+  // EXTENSION only: no `>` stands ahead in the payload, or the payload is one
+  // line whose last `>` stands within `ANGLE_REACH` of the closer. An extension
+  // is always `INLINE_BRACED`, so the wire keeps these two bits instead.
+  INLINE_NO_ANGLE_CLOSE = 1 << 1,
+  INLINE_LATE_ANGLE_CLOSE = 1 << 2,
 };
+// A `<` in an extension reads this far for its `>` before it asks those bits.
+#define ANGLE_REACH 128
 
 // serialized inline types must fit in six bits
 CARVE_STATIC_ASSERT(EXTENSION < 0x40);
@@ -14937,6 +14944,33 @@ static bool extension_closes_at_end(Scanner *s, TSLexer *lexer) {
   return passed_extension_close(s, lexer, extension);
 }
 
+// Does a `>` stand ahead on this line, before the extension's closer? Notes on
+// the extension where a long read found none.
+static bool angle_closes_ahead(Scanner *s, TSLexer *host, Inline *extension) {
+  if (extension->flags & INLINE_NO_ANGLE_CLOSE) return false;
+  BracketProbe probe = bracket_probe_new(s, host);
+  probe.extension_cut = probe.cell_tail = false;
+  TSLexer *lexer = &probe.lexer;
+  bool closed = false, noted = has_closer_note(extension);
+  while (!lexer->eof(lexer) && !at_line_end(lexer)) {
+    closed = lexer->lookahead == '>' ||
+             ((extension->flags & INLINE_LATE_ANGLE_CLOSE) && probe.position >= ANGLE_REACH);
+    if (closed) break;
+    bool bracket = lexer->lookahead == ']';
+    // Without the note the host stands on the `]`, as no text is read twice.
+    if (bracket && !noted && extension_closes_here(s, host)) break;
+    advance(s, lexer);
+    if (!bracket || !noted) continue;
+    uint32_t behind = probe.position;
+    if (passed_extension_close(s, lexer, extension)) break;
+    bracket_probe_rewind(&probe, behind);
+  }
+  if (!closed && !at_line_end(lexer) && probe.position >= ANGLE_REACH && (noted || !extension->literal_closes))
+    extension->flags |= INLINE_NO_ANGLE_CLOSE;
+  array_delete(&probe.characters);
+  return closed;
+}
+
 /// Is a span of this kind already open in the CURRENT scope?
 ///
 /// Corpus 471: an opener of a kind already open is content, bare or braced
@@ -16897,7 +16931,8 @@ static bool cell_ends_at_pipe(Scanner *s, const BracketProbe *probe) {
 // comments do not. `*close` receives the closer's encoded position, or zero
 // when it is the first raw `]` ahead.
 static bool extension_payload_close(Scanner *s, TSLexer *host, uint32_t *remaining, bool *changes_scope, bool *opaque_cut,
-                                    uint32_t *close, uint8_t *data) {
+                                    uint32_t *close, uint8_t *data, uint8_t *angle) {
+  *angle = 0;
   *remaining = 0;
   *changes_scope = false;
   *opaque_cut = false;
@@ -16966,6 +17001,15 @@ static bool extension_payload_close(Scanner *s, TSLexer *host, uint32_t *remaini
   if (closer != UINT32_MAX) {
     closed = true;
     possible_scope_end = scope_end_at < closer;
+    const BracketProbeCharacter *text = probe.characters.contents;
+    uint32_t behind_angle = closer;
+    while (behind_angle && text[behind_angle - 1].character != '>') --behind_angle;
+    // Behind a gap between included ranges later columns depend on each read.
+    bool gap = false;
+    for (uint32_t i = 0; i <= closer && !gap; ++i) gap = text[i].range_start;
+    if (gap) *angle = 0;
+    else if (!behind_angle) *angle = INLINE_NO_ANGLE_CLOSE;
+    else if (closer - behind_angle < ANGLE_REACH && text[closer].row_first_line) *angle = INLINE_LATE_ANGLE_CLOSE;
     if (closer != first_raw) {
       uint32_t newlines = start_newlines + probe.characters.contents[closer].newlines;
       uint32_t column = (closer == depth_zero ? bracket_probe_column_at(&probe, closer) : first_unescaped_column) + 1;
@@ -17034,7 +17078,8 @@ static bool extension_payload_close(Scanner *s, TSLexer *host, uint32_t *remaini
 static bool extension_payload_closed(Scanner *s, TSLexer *host, uint32_t *remaining, bool *changes_scope, bool *opaque_cut) {
   uint32_t close;
   uint8_t data;
-  return extension_payload_close(s, host, remaining, changes_scope, opaque_cut, &close, &data);
+  uint8_t angle;
+  return extension_payload_close(s, host, remaining, changes_scope, opaque_cut, &close, &data, &angle);
 }
 
 static bool scan_inline_link_tail(Scanner *s, TSLexer *lexer, char bare, bool *closer, bool *boundary);
@@ -20819,13 +20864,9 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         lexer->lookahead == '<') {
       advance(s, lexer);
       mark_end(s, lexer);
-      bool closed = false;
-      while (!lexer->eof(lexer) && !at_line_end(lexer) && !extension_closes_here(s, lexer)) {
-        if (lexer->lookahead == '>') { closed = true; break; }
-        advance(s, lexer);
-      }
-      if (!closed) { lexer->result_symbol = LITERAL_RUN; return true; }
-      return false;
+      if (angle_closes_ahead(s, lexer, find_inline(s, EXTENSION))) return false;
+      lexer->result_symbol = LITERAL_RUN;
+      return true;
     }
   }
   Block *metadata_host = peek_block(s);
@@ -20994,7 +21035,8 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     bool changes_scope, opaque_cut;
     uint32_t close;
     uint8_t data;
-    bool balanced = extension_payload_close(s, lexer, &remaining, &changes_scope, &opaque_cut, &close, &data);
+    uint8_t angle;
+    bool balanced = extension_payload_close(s, lexer, &remaining, &changes_scope, &opaque_cut, &close, &data, &angle);
     if (balanced && valid_symbols[EXTENSION_CONTENT_BEGIN]) {
       Inline *parent = peek_inline(s);
       if (opaque_cut && parent && parent->type >= EMPHASIS && parent->type <= BOLD_ITALIC)
@@ -21005,7 +21047,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         bracket->literal_closes += remaining;
         if (opaque_cut) bracket->literal_closes |= INLINE_CUT_CODE;
       }
-      push_inline_flagged(s, EXTENSION, data, INLINE_BRACED);
+      push_inline_flagged(s, EXTENSION, data, INLINE_BRACED | angle);
       peek_inline(s)->literal_closes = close;
       lexer->result_symbol = EXTENSION_CONTENT_BEGIN;
       return true;
@@ -23308,7 +23350,8 @@ unsigned tree_sitter_carve_external_scanner_serialize(void *payload,
   for (size_t i = 0; i < s->open_inline->size; ++i) {
     Inline *x = *array_get(s->open_inline, i);
     // Inline types fit in the low six bits; the top two carry the flags.
-    buffer[size++] = (char)((uint8_t)x->type | (uint8_t)(x->flags << 6));
+    uint8_t flags = x->type == EXTENSION ? x->flags >> 1 : x->flags;
+    buffer[size++] = (char)((uint8_t)x->type | (uint8_t)(flags << 6));
     buffer[size++] = (char)x->data;
     bool wide_format = wide_literal_closes(x->type, x->flags) && x->literal_closes >= UINT8_MAX;
     buffer[size++] = wide_format ? (char)UINT8_MAX : (char)x->literal_closes;
@@ -23692,7 +23735,7 @@ void tree_sitter_carve_external_scanner_deserialize(void *payload, char *buffer,
       // Restoring the stack is no span change, so the bounded notes stay.
       uint16_t bounded = s->bounded_kinds, kinds = s->no_closer_kinds;
       push_inline_flagged(s, inline_type, data,
-                          (uint8_t)(packed >> 6));
+                          (uint8_t)(inline_type == EXTENSION ? INLINE_BRACED | packed >> 6 << 1 : packed >> 6));
       s->bounded_kinds = bounded;
       s->no_closer_kinds = kinds;
       (*array_back(s->open_inline))->literal_closes = literal_closes;
