@@ -108,3 +108,19 @@ An image that closes at the last bracket behind unclosed ones
     (inline_image
       (image_description)
       (inline_link_destination))))
+
+================================================================================
+A closer on a comment line behind an unclosed destination
+================================================================================
+*a [b]([
+%% x*
+c](z)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_link
+      (link_text
+        (comment_line))
+      (inline_link_destination))))

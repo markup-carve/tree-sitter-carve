@@ -3691,6 +3691,9 @@ typedef struct {
   bool tail_eof;
   char tail_closerless;
   uint32_t tail_from, tail_to, tail_span;
+  // No `](` stands before `tail_searched`, or, where `tail_found`, the first is there.
+  uint32_t tail_searched;
+  bool tail_found;
   // A blank stands before the probed text: a `%%` at its start is a comment.
   bool after_blank;
   int32_t *host_previous;
@@ -17533,13 +17536,16 @@ static bool scan_inline_link_url(Scanner *s, TSLexer *lexer) {
 #define SHORT_LINK_TAIL 128
 
 // No other destination opens between the token and the one at `start`.
-static bool first_link_tail(const BracketProbe *reader, uint32_t start) {
+static bool first_link_tail(BracketProbe *reader, uint32_t start) {
   if (!start) return true;
   if (reader->gap_unsafe) return false;
   const BracketProbeCharacter *text = reader->characters.contents;
-  for (uint32_t i = 0; i + 2 < start; ++i)
-    if (text[i].character == ']' && text[i + 1].character == '(') return false;
-  return true;
+  while (!reader->tail_found && reader->tail_searched + 2 < start) {
+    uint32_t at = reader->tail_searched;
+    if (text[at].character == ']' && text[at + 1].character == '(') reader->tail_found = true;
+    else ++reader->tail_searched;
+  }
+  return !reader->tail_found || reader->tail_searched + 2 >= start;
 }
 
 // A quote stands behind the space the probe is at.
@@ -17606,6 +17612,9 @@ static bool probe_scan_inline_link_tail(Scanner *s, TSLexer *lexer, char bare, b
         (!ends_at_eof || (open.size && read - open.contents[0] > reach))) {
       array_delete(&open);
       s->link_tail_at_line_end = !ends_at_eof;
+      // With no closer met the caller reads on from here, so stand where the
+      // whole read ends.
+      if (closerless) bracket_probe_rewind(reader, reader->tail_to);
       return false;
     }
     any_dest = true;
