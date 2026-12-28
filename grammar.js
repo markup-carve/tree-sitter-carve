@@ -2638,7 +2638,8 @@ module.exports = grammar({
 
     // `autolink = '<', (url_autolink | email_autolink), '>'`. The body outranks
     // a glued mention, which otherwise took `a@b.com` from `<a@b.com>`.
-    autolink: ($) => seq("<", $._autolink_body, ">"),
+    autolink: ($) =>
+      seq("<", choice($._autolink_body, $._autolink_body_ahead), ">"),
     _autolink_body: (_) =>
       token.immediate(prec(2, choice(AUTOLINK_URL, AUTOLINK_EMAIL))),
 
@@ -3100,12 +3101,20 @@ module.exports = grammar({
         ELEMENT_PRECEDENCE,
         seq(
           $._image_description_begin,
-          $._image_span_mark_begin,
-          optional($._inline),
+          $._image_text_mark_begin,
+          // C2-I-074: source text, no inline content.
+          repeat(
+            choice(
+              $._image_text,
+              alias($._image_escape, $.backslash_escape),
+              $._newline_inline,
+            ),
+          ),
           alias($._square_bracket_span_end, "]"),
         ),
       ),
     _image_description_begin: (_) => "![",
+    _image_escape: (_) => token.immediate(/\\[^\r\n]/),
 
     _link: ($) =>
       choice($.full_reference_link, $.collapsed_reference_link, $.inline_link),
@@ -4005,8 +4014,7 @@ module.exports = grammar({
     $._link_attribute_continuation,
     // C2-I-067: a destination whose parentheses balance, which no regex reads.
     $._inline_link_url,
-    // The image opener's mark: its alt text is source, so no line comment
-    // starts in it (C2-I-074).
+    // The mark behind an `![` that opens no image.
     $._image_span_mark_begin,
     // The bracket mark behind a caret pair that C2-I-089 makes ordinary.
     $._caret_bracket_mark_begin,
@@ -4021,5 +4029,12 @@ module.exports = grammar({
     $._span_attribute_mark_begin,
     // The `{` of an attribute run that ends a fence or div opener (C2-B-254).
     $._opener_attribute_begin,
+    // The mark of an image that forms, which no fallback reading of the `![`
+    // takes, and a run of its alt text up to an escape, line end or closer.
+    $._image_text_mark_begin,
+    $._image_text,
+    // Never emitted: valid only right behind a `<`, where an autolink's body
+    // may start.
+    $._autolink_body_ahead,
   ],
 });

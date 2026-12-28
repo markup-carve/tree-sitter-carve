@@ -376,10 +376,13 @@ typedef enum {
   LEAF_EXTENSION_BEGIN,
   SPAN_ATTRIBUTE_MARK_BEGIN,
   OPENER_ATTRIBUTE_BEGIN,
+  IMAGE_TEXT_MARK_BEGIN,
+  IMAGE_TEXT,
+  AUTOLINK_BODY_AHEAD,
 } TokenType;
 
 // The size of `valid_symbols`, for the copies that edit one entry.
-#define EXTERNAL_TOKEN_COUNT (OPENER_ATTRIBUTE_BEGIN + 1)
+#define EXTERNAL_TOKEN_COUNT (AUTOLINK_BODY_AHEAD + 1)
 
 // The different blocks in Carve that we track,
 // in order to match or close them properly.
@@ -660,6 +663,12 @@ static uint32_t extension_close_column(const Inline *extension) {
   return (extension->literal_closes & ((UINT32_C(1) << EXTENSION_CLOSE_COLUMN_BITS) - 1)) - 1;
 }
 
+// One byte holds the count; from 255 on, that byte and four more.
+static bool wide_literal_closes(InlineType type, uint8_t flags) {
+  return (type >= EMPHASIS && type <= BOLD_ITALIC) ||
+         (type == SQUARE_BRACKET_SPAN && !(flags & INLINE_LABEL));
+}
+
 static uint32_t square_literal_closes(const Inline *inline_span) {
   if (inline_span->type == SQUARE_BRACKET_SPAN &&
       (inline_span->flags & (INLINE_BRACED | INLINE_EXTENSION_CUT)) ==
@@ -796,6 +805,12 @@ typedef struct {
   // at all. Paragraph-scoped like `no_closer_kinds`; serialized behind bit 11.
   bool note_probe_note[2];
   uint32_t note_probe_span[2];
+  // That plain probe read a backtick; serialized in the top bit of its word.
+  bool note_probe_ticks;
+  // The same for the probe that reads a note's content around its code: the
+  // widest pair plus one, zero with no note. Serialized before the words above
+  // where the second one's top bit is set.
+  uint32_t note_code_span;
   // The same unclosed probe's text paired as `parse_plain_bracket_run` counts
   // it: no pair spans more than `plain_pair_span`, so a later run that is not
   // plain and has not closed within that many characters never does.
@@ -859,6 +874,8 @@ typedef struct {
   // A bare closer pinned its end before a probe read past a comment behind it.
   bool span_end_marked;
   // The bare probe stopped at a closer of the enclosing span.
+  // Characters the last bare closer probe read.
+  uint32_t probe_reach;
   bool probe_scope_stop;
   // The probe failed at a mark between two word characters (C2-I-053).
   bool probe_word_mark;
@@ -3598,6 +3615,16 @@ static bool code_fence_info_is_modeled(Scanner *s, TSLexer *lexer) {
   return true;
 }
 
+// Where the `[` at a probed character closes: 0 while unread, UINT32_MAX for
+// nowhere.
+typedef struct {
+  uint32_t close;
+  uint32_t close_base;
+} BracketPair;
+
+// An image's alt text and a note's content pair brackets by their own rules.
+typedef enum { PAIRS_TEXT, PAIRS_IMAGE, PAIRS_NOTE, PAIR_READINGS } PairReading;
+
 // Qualification probes may rewind an unclosed comment without rewinding the
 // host lexer. The buffer is local to one lookahead and never serialized.
 typedef struct {
@@ -3608,9 +3635,7 @@ typedef struct {
   uint32_t column;
   bool column_absolute;
   bool row_first_line;
-  bool bracket_known;
-  uint32_t bracket_close;
-  uint32_t bracket_close_base;
+  BracketPair pairs[PAIR_READINGS];
   // Line feeds between the probe start and this character.
   uint32_t newlines;
 } BracketProbeCharacter;
@@ -3638,6 +3663,17 @@ typedef struct {
   unsigned bracket_scans;
   bool no_comment_close[2];
   uint32_t no_comment_close_from[2];
+  // Where the opener asked last closes.
+  uint32_t bracket_close;
+  // The probe reads an image's alt text.
+  bool image_text;
+  // The probe reads a note's content, where a caret pair is no atom.
+  bool note_text;
+  // From here on the probed text holds no `]`, where a scan has read it to its end.
+  uint32_t no_close_from;
+  bool no_close_known;
+  // A blank stands before the probed text: a `%%` at its start is a comment.
+  bool after_blank;
   int32_t *host_previous;
   bool *host_crossed_line;
   uint32_t *host_newlines;
@@ -14067,6 +14103,8 @@ static bool close_paragraph_after_quote(Scanner *s, TSLexer *lexer,
         if (erased) s->erasable_line = true;
         return !erased;
       }
+      // Ticks that open no fence start inline code, a lazy line.
+      if (lead == '`') return consume_fence_run(s, line, '`') >= 3 && code_fence_info_is_modeled(s, line);
       // A term or description line interrupts only at an open description
       // list's column (C2-B-016); a colon fence always does.
       if (lead == ':' && !(find_list(s) && find_list(s)->type == LIST_DEFINITION)) {
@@ -15557,8 +15595,13 @@ static const uint8_t PLAIN_BRACKET_REMAINDER = UINT8_MAX - 2;
 
 static uint16_t closer_probe_scope(Scanner *s);
 
+// Folded into the scope of a note whose probe met a line comment: an image's
+// probe reads its text as source, so the two pair brackets differently.
+#define NOTE_COMMENT 0x1u
+#define NOTE_IMAGE_COMMENT 0x2u
+
 static uint16_t bracket_note_scope(Scanner *s, bool natural, bool top) {
-  if (!natural) return (uint16_t)(closer_probe_scope(s) ^ (top ? 0x5a5au : 0));
+  if (!natural) return (uint16_t)((closer_probe_scope(s) ^ (top ? 0x5a5au : 0)) & ~(NOTE_COMMENT | NOTE_IMAGE_COMMENT));
   uint32_t hash = 2166136261u;
   // Inside a note a caret pair is no atom (C2-I-089), so the probe reads its
   // brackets differently there.
@@ -15569,7 +15612,7 @@ static uint16_t bracket_note_scope(Scanner *s, bool natural, bool top) {
     hash = (hash ^ (uint32_t)(b->type | b->content_col << 8 | b->flags << 16)) * 16777619u;
     hash = (hash ^ b->data) * 16777619u;
   }
-  return (uint16_t)(hash ^ hash >> 16 ^ 0xa5a5u);
+  return (uint16_t)((hash ^ hash >> 16 ^ 0xa5a5u) & ~(NOTE_COMMENT | NOTE_IMAGE_COMMENT));
 }
 
 /// From a `[` glued to a link's text: does a reference label follow, as the
@@ -15652,7 +15695,7 @@ static bool plain_bracket_run_scan(Scanner *s, TSLexer *lexer, BracketProbe *pro
   unsigned first_line_depth = 0;
   unsigned prefix = 0;
   bool noted = s->plain_run_note && s->bracket_span_note && s->bracket_note_natural &&
-               s->bracket_note_scope == bracket_note_scope(s, true, false);
+               ((s->bracket_note_scope ^ bracket_note_scope(s, true, false)) & ~(NOTE_COMMENT | NOTE_IMAGE_COMMENT)) == 0;
   uint32_t run_start = s->advances;
   while (lexer->lookahead == '[') {
     mark_end(s, lexer);
@@ -16041,7 +16084,9 @@ static bool probe_scan_until_bracket_close(Scanner *s, TSLexer *lexer,
   }
   BracketProbe *reader = probe ? probe : track ? track->probe : NULL;
   unsigned depth = 0;
-  int32_t last = '[';
+  // The caller may have skipped the blanks behind the `[`.
+  bool blank = reader ? reader->after_blank : s->host_previous == ' ' || s->host_previous == '\t';
+  int32_t last = blank ? ' ' : '[';
   while (!lexer->eof(lexer)) {
     if (track && track->bounded && track->probe->position > track->bound) return false;
     if (top && scan_span_end_marker(s, lexer, *top)) {
@@ -16199,11 +16244,12 @@ static bool plain_run_cannot_close(const BracketProbe *probe, uint32_t start, ui
 // In a row the probe ends at the cell's boundary pipe or the line end. A later
 // opener's probe ends at the same place when the text between holds no line
 // terminator, escaped pipe or tick: pipes are then judged by their column
-// alone. Other escapes pair alike from every opener on (#796).
-static bool row_probe_end_shared(const BracketProbe *probe, uint32_t start) {
+// alone, ticks or not where the row's boundary is known (`ticks`). Other
+// escapes pair alike from every opener on (#796).
+static bool row_probe_end_shared(const BracketProbe *probe, uint32_t start, bool ticks) {
   for (uint32_t i = start; i < probe->position && i < probe->characters.size; ++i) {
     int32_t c = probe->characters.contents[i].character;
-    if (c == '`' || c == '\n' || c == '\r') return false;
+    if ((c == '`' && !ticks) || c == '\n' || c == '\r') return false;
     if (c == '\\' && (i + 1 >= probe->characters.size || probe->characters.contents[++i].character == '|'))
       return false;
   }
@@ -16214,6 +16260,7 @@ static bool iswspace_ascii(int32_t c) {
   return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 }
 
+static bool link_label_ahead(Scanner *s, TSLexer *lexer);
 static bool footnote_label_ahead(Scanner *s, TSLexer *lexer);
 // Whether one of these openers is a note's `^[`.
 static bool probe_open_holds_note(const BracketProbe *probe, const uint32_t *open, uint32_t count) {
@@ -16238,14 +16285,56 @@ static bool probe_holds_open(const BracketProbe *probe, uint32_t from, uint32_t 
   return false;
 }
 
+// Whether the line at the probe goes on with the open heading (C2-B-154).
+static bool heading_line_continues(Scanner *s, BracketProbe *probe, uint16_t indent) {
+  Block *heading = peek_block(s);
+  if (heading->data == 0) return false;
+  if (count_blocks(s, BLOCK_QUOTE) == 0 && indent <= heading->content_col &&
+      probe->lexer.lookahead != '%') return false;
+  uint8_t chain_col = s->chain_col;
+  uint16_t marker_end_col = s->marker_end_col;
+  s->chain_col = UINT8_MAX;
+  s->marker_end_col = 0;
+  bool ends = probe_line_ends_paragraph(s, probe, indent);
+  s->chain_col = chain_col;
+  s->marker_end_col = marker_end_col;
+  return !ends;
+}
+
+// Whether the `[` at `at` opens the payload of an extension, `:name[`.
+static bool probe_opens_extension(const BracketProbe *probe, uint32_t at) {
+  uint32_t name = at;
+  while (name > 0) {
+    int32_t c = probe->characters.contents[name - 1].character;
+    if (!carve_is_alnum_ascii(c) && c != '-' && c != '_') break;
+    --name;
+  }
+  return name > 0 && name < at && probe->characters.contents[name - 1].character == ':';
+}
+
+// Whether an unescaped `mark` stands before the `[` at `at`: `!` for an image, `^` for a note.
+static bool probe_marks_opener(const BracketProbe *probe, uint32_t at, char mark) {
+  if (at == 0 || probe->characters.contents[at - 1].character != mark) return false;
+  uint32_t escapes = 0;
+  while (escapes + 1 < at && probe->characters.contents[at - escapes - 2].character == '\\') ++escapes;
+  return escapes % 2 == 0;
+}
+
+static bool probe_image(Scanner *s, BracketProbe *probe, uint32_t text);
+static bool probe_comment_between(const BracketProbe *probe, uint32_t from, uint32_t to);
+
 static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, InlineType *top) {
   TSLexer *lexer = &probe->lexer;
   bool in_row = find_block(s, TABLE_ROW) != NULL;
   // Only the outermost scan of a fresh question takes or leaves the span note.
   bool noted = !probe->extension_cut && !probe->bracket_scans && !probe->cell_tail;
+  bool note_text = noted && probe->note_text;
+  noted = noted && !probe->note_text;
   uint32_t start = probe->position;
-  bool span_bound = noted && s->bracket_span_note &&
-      s->bracket_note_scope == bracket_note_scope(s, s->bracket_note_natural, top);
+  uint16_t mode = probe->image_text ? NOTE_IMAGE_COMMENT : NOTE_COMMENT;
+  uint16_t note = s->bracket_note_scope ^ bracket_note_scope(s, s->bracket_note_natural, top);
+  bool span_bound = noted && s->bracket_span_note && (note == 0 || note == mode);
+  bool comment = false;
   uint32_t widest = 0;
   bool line_read = false;
   bool natural_end = false;
@@ -16253,27 +16342,32 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
   // A stretch read as one atom held a `[`, which the token stream may read
   // as text (a mid-paragraph line comment): see `BRACKET_NOTE_ATOM_OPEN`.
   bool hidden_open = false;
+  // The same in code, where no note opens.
+  bool code_open = false;
   // A caret pair read as brackets because a note's `^[` was open, where a
   // later opener with no note open reads one atom: see `BRACKET_NOTE_ATOM_OPEN`.
   bool caret_as_brackets = false;
   uint32_t root = probe->position &&
       probe->characters.contents[probe->position - 1].character == '['
       ? probe->position - 1 : UINT32_MAX;
-  if (root != UINT32_MAX && probe->characters.contents[root].bracket_known) {
-    BracketProbeCharacter cached = probe->characters.contents[root];
-    if (cached.bracket_close == UINT32_MAX) return false;
-    bracket_probe_rewind(probe, cached.bracket_close);
-    s->col_base = cached.bracket_close_base;
+  PairReading reading = probe->image_text ? PAIRS_IMAGE : probe->note_text ? PAIRS_NOTE : PAIRS_TEXT;
+  const BracketPair unclosed = {.close = UINT32_MAX};
+  if (root != UINT32_MAX && probe->characters.contents[root].pairs[reading].close) {
+    BracketPair cached = probe->characters.contents[root].pairs[reading];
+    if (cached.close == UINT32_MAX) return false;
+    bracket_probe_rewind(probe, cached.close);
+    s->col_base = cached.close_base;
     return true;
   }
-  if (close_none_holds(s, lexer)) {
-    if (root != UINT32_MAX) {
-      probe->characters.contents[root].bracket_known = true;
-      probe->characters.contents[root].bracket_close = UINT32_MAX;
-    }
+  Block *line_host = peek_block(s);
+  // Only a note reads on into the next line of a heading, past the line's own note.
+  bool heading_note = probe->note_text && line_host && line_host->type == HEADING;
+  if (!heading_note && probe->no_close_known && start >= probe->no_close_from) return false;
+  if (!heading_note && close_none_holds(s, lexer)) {
+    if (root != UINT32_MAX) probe->characters.contents[root].pairs[reading] = unclosed;
     return false;
   }
-  bool footnotes_atomic = !find_inline(s, INLINE_NOTE) && !s->caret_ordinary &&
+  bool footnotes_atomic = !probe->note_text && !find_inline(s, INLINE_NOTE) && !s->caret_ordinary &&
                           !probe_open_holds_note(probe, &root, 1);
   Array(uint32_t) open;
   array_init(&open);
@@ -16287,6 +16381,11 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
       array_delete(&open);
       return false;
     }
+    if (note_text && s->note_code_span && probe->position >= s->note_code_span) {
+      --probe->bracket_scans;
+      array_delete(&open);
+      return false;
+    }
     if (top && scan_span_end_marker(s, lexer, *top)) goto failed;
     int32_t c = lexer->lookahead;
     if (c == ']') {
@@ -16296,10 +16395,8 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
           probe->characters.contents[opener - 1].character == '^' &&
           (opener < 2 || probe->characters.contents[opener - 2].character != '\\');
       if (opener != UINT32_MAX) {
-        BracketProbeCharacter *cached = &probe->characters.contents[opener];
-        cached->bracket_known = true;
-        cached->bracket_close = probe->position;
-        cached->bracket_close_base = s->col_base;
+        probe->characters.contents[opener].pairs[reading] =
+            (BracketPair){.close = probe->position, .close_base = s->col_base};
         if (probe->position - opener > widest) widest = probe->position - opener;
       }
       if (!open.size) {
@@ -16320,6 +16417,17 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
           bracket_probe_rewind(probe, restart);
           s->col_base = base;
         }
+      } else if (lexer->lookahead == '[' && !note && opener != UINT32_MAX &&
+                 (probe->image_text || (probe->note_text && !probe_opens_extension(probe, opener)) ||
+                  probe_marks_opener(probe, opener, '!'))) {
+        uint32_t restart = probe->position;
+        uint32_t base = s->col_base;
+        if (link_label_ahead(s, lexer)) {
+          advance(s, lexer);
+        } else {
+          bracket_probe_rewind(probe, restart);
+          s->col_base = base;
+        }
       }
     } else if (c == '[') {
       // C2-I-118: a bracket beyond the open-entry cap is literal. A probe
@@ -16331,6 +16439,17 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
       }
       uint32_t at = probe->position;
       advance(s, lexer);
+      // An image in a note is one atom: its alt text is source (C2-I-074).
+      if (probe->note_text && !probe->image_text && probe_marks_opener(probe, at, '!')) {
+        uint32_t restart = probe->position;
+        uint32_t base = s->col_base;
+        if (probe_image(s, probe, restart)) {
+          if (probe->position - at > widest) widest = probe->position - at;
+          continue;
+        }
+        bracket_probe_rewind(probe, restart);
+        s->col_base = base;
+      }
       // Outside a note a caret pair is atomic, and one with no label opens no
       // pair (C2-I-087).
       if (lexer->lookahead == '^' &&
@@ -16341,26 +16460,32 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
         uint32_t restart = probe->position;
         uint32_t base = s->col_base;
         advance(s, lexer);
-        if (footnote_label_ahead(s, lexer)) {
+        // A comment in the label takes its closer (C2-I-024).
+        bool label = footnote_label_ahead(s, lexer);
+        bool commented = label && probe_comment_between(probe, restart, probe->position);
+        if (label && !commented) {
           // The label's own scan from behind its `[^` is bounded by the note.
           if (probe->position - 1 - at > widest) widest = probe->position - 1 - at;
           hidden_open = hidden_open || probe_holds_open(probe, at + 1, probe->position);
           continue;
         }
-        if (lexer->lookahead == ']') continue;
+        if (!commented && lexer->lookahead == ']') continue;
         bracket_probe_rewind(probe, restart);
         s->col_base = base;
       }
       array_push(&open, at);
     } else if (c == '\\') {
       advance(s, lexer);
-      if (!lexer->eof(lexer)) advance(s, lexer);
-    } else if (c == '%' && !s->image_opener && probe->position > 0 &&
-               iswspace_ascii(probe->characters.contents[probe->position - 1].character)) {
+      // A line end stays for the paragraph check.
+      if (!lexer->eof(lexer) && !at_line_end(lexer)) advance(s, lexer);
+    } else if (c == '%' &&
+               (probe->position ? iswspace_ascii(probe->characters.contents[probe->position - 1].character)
+                                : probe->after_blank)) {
       // A line comment takes every closer on its line (C2-I-023, C2-I-024);
       // an image's alt text is source (C2-I-074).
       advance(s, lexer);
-      if (lexer->lookahead == '%') {
+      comment = comment || lexer->lookahead == '%';
+      if (lexer->lookahead == '%' && !probe->image_text) {
         uint32_t from = probe->position;
         while (!lexer->eof(lexer) && !at_line_end(lexer)) advance(s, lexer);
         hidden_open = hidden_open || probe_holds_open(probe, from, probe->position);
@@ -16370,12 +16495,12 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
       uint32_t behind = probe->position;
       uint32_t base = s->col_base;
       if (!bracket_probe_verbatim(s, probe, width)) {
-        if (in_row) goto failed;
+        if (in_row && !probe->image_text && !probe->note_text) goto failed;
         // An unclosed run is text and the scan goes on behind it (C2-I-119).
         bracket_probe_rewind(probe, behind);
         s->col_base = base;
       } else {
-        hidden_open = hidden_open || probe_holds_open(probe, behind, probe->position);
+        code_open = code_open || probe_holds_open(probe, behind, probe->position);
       }
     } else if (c == '{') {
       advance(s, lexer);
@@ -16432,13 +16557,14 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
       Block *host = peek_block(s);
       natural_end = true;
       shared_end = true;
-      if (in_row || (host && (host->type == HEADING || disallow_newline(host)))) goto failed;
+      if (in_row || (host && ((host->type == HEADING && !heading_note) || disallow_newline(host)))) goto failed;
       consume_line_end(s, lexer);
       uint16_t indent = consume_whitespace(s, lexer);
       hard_end = at_line_end(lexer) || lexer->eof(lexer);
       if (at_line_end(lexer)) goto failed;
       natural_end = false;
-      if (probe_line_ends_paragraph(s, probe, indent)) goto failed;
+      if (heading_note ? !heading_line_continues(s, probe, indent)
+                       : probe_line_ends_paragraph(s, probe, indent)) goto failed;
       shared_end = false;
     } else {
       advance(s, lexer);
@@ -16448,6 +16574,12 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
   natural_end = true;
   shared_end = hard_end = true;
 failed:
+  if (shared_end && !heading_note && !probe->no_close_known) {
+    uint32_t from = probe->position < probe->characters.size ? probe->position : probe->characters.size;
+    while (from > start && probe->characters.contents[from - 1].character != ']') --from;
+    probe->no_close_from = from;
+    probe->no_close_known = true;
+  }
   // See `close_none_ahead`: the ends every bracket reader shares.
   if (shared_end && start == 0 && open.size) {
     if (natural_end || !in_row) {
@@ -16461,14 +16593,25 @@ failed:
       s->col_base = base;
     }
   }
+  if (note_text && line_read && !hidden_open && !s->note_code_span &&
+      (!in_row || row_probe_end_shared(probe, start, probe->row_boundary_known)))
+    s->note_code_span = widest + 1;
   // A probe that started ahead of the host, for an opener a lookahead met,
   // leaves no note: the token at the host may carry it to earlier openers.
-  if (noted && start == 0 && line_read && open.size && (!in_row || row_probe_end_shared(probe, start))) {
+  hidden_open = hidden_open || code_open;
+  if (noted && start == 0 && line_read && open.size && (!in_row || row_probe_end_shared(probe, start, false))) {
+    // With the other mode's note, the wider span bounds both.
+    if (s->bracket_span_note && note == (mode ^ NOTE_COMMENT ^ NOTE_IMAGE_COMMENT)) {
+      hidden_open = hidden_open || (s->bracket_pair_span & BRACKET_NOTE_ATOM_OPEN);
+      if ((s->bracket_pair_span & ~BRACKET_NOTE_ATOM_OPEN) > widest)
+        widest = s->bracket_pair_span & ~BRACKET_NOTE_ATOM_OPEN;
+      comment = false;
+    }
     s->bracket_span_note = true;
     s->bracket_pair_span = widest | (hidden_open || caret_as_brackets ? BRACKET_NOTE_ATOM_OPEN : 0);
     // A row probe ends at a pipe or the line end, past any end marker's reach.
     s->bracket_note_natural = in_row || natural_end;
-    s->bracket_note_scope = bracket_note_scope(s, s->bracket_note_natural, top);
+    s->bracket_note_scope = bracket_note_scope(s, s->bracket_note_natural, top) ^ (comment ? mode : 0);
     if (in_row) {
       // `parse_plain_bracket_run` reads past the cell to the line end, where a
       // row refuses it: read the rest of the line for the plain-run note.
@@ -16483,11 +16626,8 @@ failed:
       s->plain_run_note = natural_end && plain_run_cannot_close(probe, start, &s->plain_run_drop);
     }
   }
-  for (uint32_t i = 0; i < open.size; ++i) if (open.contents[i] != UINT32_MAX) {
-    BracketProbeCharacter *cached = &probe->characters.contents[open.contents[i]];
-    cached->bracket_known = true;
-    cached->bracket_close = UINT32_MAX;
-  }
+  for (uint32_t i = 0; i < open.size; ++i)
+    if (open.contents[i] != UINT32_MAX) probe->characters.contents[open.contents[i]].pairs[reading] = unclosed;
   --probe->bracket_scans;
   array_delete(&open);
   return false;
@@ -16658,7 +16798,7 @@ static bool extension_payload_close(Scanner *s, TSLexer *host, uint32_t *remaini
     bool matched_cut = paired && probe.position == cut;
     for (uint32_t i = 0; i < cut; ++i) {
       BracketProbeCharacter *character = &probe.characters.contents[i];
-      if (character->character == '[' && character->bracket_known && character->bracket_close == cut)
+      if (character->character == '[' && cut && character->pairs[PAIRS_TEXT].close == cut)
         matched_cut = true;
     }
     *opaque_cut = probe.characters.contents[cut].row_ticks != 0;
@@ -16669,8 +16809,8 @@ static bool extension_payload_close(Scanner *s, TSLexer *host, uint32_t *remaini
       if (probe.position > cut) ++*remaining;
       for (uint32_t i = 0; i < cut; ++i) {
         BracketProbeCharacter *character = &probe.characters.contents[i];
-        if (character->character == '[' && character->bracket_known &&
-            character->bracket_close != UINT32_MAX && character->bracket_close > cut)
+        uint32_t close = character->pairs[PAIRS_TEXT].close;
+        if (character->character == '[' && close != UINT32_MAX && close > cut)
           ++*remaining;
       }
     }
@@ -16713,6 +16853,8 @@ static void skipped_opaque_run(Scanner *s, BracketProbe *probe, uint32_t start, 
 
 // How far the second read of `probe_bare_closer_skips_brackets` goes.
 #define COMMENT_CLOSER_REACH 4096
+// What a longer comment counts toward that reach.
+#define COMMENT_REACH_WEIGHT 64
 
 // The probed character at `at` stands on a comment-only line below the opener.
 static bool probe_on_comment_line(Scanner *s, const BracketProbe *probe, uint32_t at) {
@@ -16725,6 +16867,73 @@ static bool probe_on_comment_line(Scanner *s, const BracketProbe *probe, uint32_
                         text[line + 1].character == ' '))) ++line;
   return line + 2 <= at && text[line].character == '%' && text[line + 1].character == '%' &&
          text[line + 2].character != '%';
+}
+
+// Reads the rest of a comment line. Its length alone never uses up `limit`.
+static void probe_pass_comment(Scanner *s, BracketProbe *probe, uint32_t *limit) {
+  TSLexer *lexer = &probe->lexer;
+  uint32_t start = probe->position;
+  while (!lexer->eof(lexer) && !at_line_end(lexer)) advance(s, lexer);
+  uint32_t length = probe->position - start;
+  if (*limit && length > COMMENT_REACH_WEIGHT) *limit += length - COMMENT_REACH_WEIGHT;
+}
+
+// The grammar's label token starts on the line of its `[` and wraps at a line
+// feed only, where `link_label_ahead` takes a lone carriage return too. `close`
+// is the `]` before the label. An open extension counts the line ends to its
+// closer, and those in a label token would escape it.
+static bool image_label_tokenizes(Scanner *s, const BracketProbe *probe, uint32_t close) {
+  bool filled = false;
+  for (uint32_t i = close + 2; i < probe->characters.size; ++i) {
+    int32_t c = probe->characters.contents[i].character;
+    if (c == ']') return true;
+    if (c == '\n' || c == '\r') {
+      if (!filled || find_inline(s, EXTENSION)) return false;
+      if (c == '\r' && (i + 1 >= probe->characters.size || probe->characters.contents[i + 1].character != '\n')) return false;
+    } else if (c != ' ' && c != '\t') {
+      filled = true;
+    }
+    if (c == '\\') ++i;
+  }
+  return true;
+}
+
+// The label or destination behind an image's `]`, passed whole.
+static bool probe_image_tail(Scanner *s, BracketProbe *probe, uint32_t text) {
+  TSLexer *lexer = &probe->lexer;
+  uint32_t close = probe->position;
+  advance(s, lexer);
+  if (lexer->lookahead == '(') {
+    advance(s, lexer);
+    if (!probe_scan_inline_link_tail(s, lexer, 0, NULL, NULL, probe)) return false;
+  } else if (lexer->lookahead == '[') {
+    uint32_t label = probe->position, base = s->col_base;
+    advance(s, lexer);
+    if (lexer->lookahead == ']') {
+      bool blank = true;
+      for (uint32_t i = text; blank && i < close; ++i)
+        blank = iswspace_ascii(probe->characters.contents[i].character);
+      if (blank) return false;
+    } else {
+      bracket_probe_rewind(probe, label);
+      s->col_base = base;
+      if (!link_label_ahead(s, lexer) || !image_label_tokenizes(s, probe, close)) return false;
+    }
+  } else {
+    return false;
+  }
+  advance(s, lexer);
+  return true;
+}
+
+// Passes the image whose alt text starts at `text`, behind an `![`. The text is
+// source (C2-I-074), so a comment in it hides no closer.
+static bool probe_image(Scanner *s, BracketProbe *probe, uint32_t text) {
+  if (text < 2 || !probe_marks_opener(probe, text - 1, '!')) return false;
+  probe->image_text = true;
+  bool closed = scan_qualified_bracket_close(s, probe, NULL);
+  probe->image_text = false;
+  return closed && probe_image_tail(s, probe, text);
 }
 
 // `limit` 0 reads as the tokens are read and leaves the closer's index in
@@ -16831,17 +17040,15 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
     }
     if (limit && c == '%' && previous == '\n') {
       uint32_t start = probe->position;
-      uint32_t base = s->col_base;
-      while (!lexer->eof(lexer) && !at_line_end(lexer)) {
-        if (probe->position > limit) return false;
-        advance(s, lexer);
-      }
+      uint32_t base = s->col_base, reach = limit;
+      probe_pass_comment(s, probe, &limit);
       if (probe_on_comment_line(s, probe, probe->position)) {
         previous = ' ';
         continue;
       }
       bracket_probe_rewind(probe, start);
       s->col_base = base;
+      limit = reach;
     }
     // `previous` looks through a braced comment, which starts no line comment;
     // the second read asks the source itself.
@@ -16851,10 +17058,7 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
       // A line comment takes the rest of its line, closers included, and the
       // span stays open past it (C2-I-024).
       if (lexer->lookahead == '%') {
-        while (!lexer->eof(lexer) && !at_line_end(lexer)) {
-          if (limit && probe->position > limit) return false;
-          advance(s, lexer);
-        }
+        probe_pass_comment(s, probe, &limit);
         previous = ' ';
         continue;
       }
@@ -17036,8 +17240,25 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
       advance(s, lexer);
       uint32_t restart = probe->position;
       uint32_t base = s->col_base;
-      bool note = lexer->lookahead == '^';
+      if (previous == '!') {
+        if (probe_image(s, probe, restart)) {
+          s->probe_skipped_opaque = true;
+          skipped_opaque_run(s, probe, restart, bare);
+          previous = 'x';
+          ++characters;
+          continue;
+        }
+        bracket_probe_rewind(probe, restart);
+        s->col_base = base;
+      }
+      // A mark in an inline note closes nothing outside it (C2-I-089).
+      bool inline_note = probe_marks_opener(probe, restart - 1, '^') && !s->caret_ordinary && !find_inline(s, INLINE_NOTE);
+      bool note = inline_note || lexer->lookahead == '^';
       if (scan_qualified_bracket_close(s, probe, NULL)) {
+        // A blank note is text, and its brackets are a link's.
+        uint32_t text = restart;
+        while (text < probe->position && iswspace_ascii(probe->characters.contents[text].character)) ++text;
+        if (inline_note && text == probe->position) inline_note = note = false;
         advance(s, lexer); // past the matching `]`
         // A bracket with no tail is text, and so is its content (C2-I-087).
         if (!note && lexer->lookahead != '(' && lexer->lookahead != '[' &&
@@ -17052,7 +17273,7 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
         s->probe_skipped_opaque = true;
         // A note takes no link tail, so a mark in these parentheses may close.
         if (limit && previous == '^' && lexer->lookahead == '(') return false;
-        if (lexer->lookahead == '(') {
+        if (lexer->lookahead == '(' && !inline_note) {
           advance(s, lexer);
           uint32_t tail_restart = probe->position;
           uint32_t tail_base = s->col_base;
@@ -17064,7 +17285,8 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
             s->col_base = tail_base;
           } else if (boundary) return false;
         }
-        skipped_opaque_run(s, probe, restart, bare);
+        // An opener in the note asks in the note's own scope, so its marks leave the answer valid.
+        if (!inline_note) skipped_opaque_run(s, probe, restart, bare);
         previous = 'x';
         ++characters;
         continue;
@@ -17152,6 +17374,7 @@ static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char b
   if (last_on_line)
     *last_on_line = closer && !s->probe_skipped_opaque && !s->probe_crossed_line &&
                     closer_last_on_line(s, &probe.lexer, bare);
+  s->probe_reach = probe.characters.size;
   array_delete(&probe.characters);
   return closer;
 }
@@ -17184,6 +17407,8 @@ static uint16_t closer_probe_scope(Scanner *s) {
 // could stand inside, is noted: a later opener of the same marker in the same
 // scope reads a suffix of that text, so it has none either. Without the note
 // every opener rescans the rest of the paragraph.
+#define SHORT_CLOSER_PROBE 64
+
 static bool bare_closer_ahead(Scanner *s, TSLexer *lexer, char bare, bool *combined_literal) {
   const char *slot = strchr(BARE_CLOSER_MARKERS, bare);
   uint16_t bit = slot ? (uint16_t)(1 << (slot - BARE_CLOSER_MARKERS)) : 0;
@@ -17204,6 +17429,9 @@ static bool bare_closer_ahead(Scanner *s, TSLexer *lexer, char bare, bool *combi
   bool bounded = !closer && s->probe_scope_stop && !s->probe_opaque_holds_bare;
   bool note = closer ? last_on_line
                      : (s->probe_reached_end && !s->probe_opaque_holds_bare) || s->probe_word_mark || bounded;
+  // A short probe costs less than the answer of another scope that its note would replace.
+  if (s->probe_reach <= SHORT_CLOSER_PROBE && s->no_closer_scope != scope &&
+      (s->no_closer_kinds & ~NO_BRACED_COMMENT_CLOSER)) note = false;
   if (note) {
     if (s->no_closer_scope != scope) {
       s->no_closer_kinds &= NO_BRACED_COMMENT_CLOSER;
@@ -17409,6 +17637,7 @@ static bool probe_square_bracket_lookahead_states(Scanner *s, BracketProbe *prob
   if (!scan_qualified_bracket_close(s, probe, top_type)) {
     return false;
   }
+  probe->bracket_close = probe->position;
   bool blank_text = true;
   for (uint32_t i = text_start; i < probe->position && blank_text; ++i) {
     int32_t c = probe->characters.contents[i].character;
@@ -17479,6 +17708,7 @@ static bool probe_square_bracket_lookahead_states(Scanner *s, BracketProbe *prob
 }
 
 static bool note_probe(Scanner *s, BracketProbe *probe, unsigned mode);
+static bool note_closes_around_code(Scanner *s, BracketProbe *probe, bool plain);
 
 // `notes`: when the bracket is unbalanced and no note probe has left a note in
 // this paragraph, read its text as a note's `^[` would be read too. A refused
@@ -17489,6 +17719,8 @@ static void take_note_probes(Scanner *s, BracketProbe *probe) {
   probe->cell_tail = false;
   bracket_probe_rewind(probe, 0);
   bool closed = note_probe(s, probe, 0);
+  s->col_base = base;
+  closed = note_closes_around_code(s, probe, closed) || closed;
   s->col_base = base;
   if (!closed) {
     bracket_probe_rewind(probe, 0);
@@ -17626,13 +17858,26 @@ static bool footnote_label_bracket_ahead(Scanner *s, TSLexer *lexer) {
 
 // Whether the probe read past a `%%` that starts a comment on its line. In a
 // footnote label it takes the `]` behind it (C2-I-077).
-static bool probe_passed_comment(const BracketProbe *probe) {
-  for (uint32_t i = 2; i < probe->position; ++i) {
+static bool probe_comment_between(const BracketProbe *probe, uint32_t from, uint32_t to) {
+  for (uint32_t i = from + 2; i < to; ++i) {
     int32_t before = probe->characters.contents[i - 2].character;
     if ((before == ' ' || before == '\t') &&
         probe->characters.contents[i - 1].character == '%' &&
         probe->characters.contents[i].character == '%') return true;
   }
+  return false;
+}
+
+static bool probe_passed_comment(const BracketProbe *probe) {
+  return probe_comment_between(probe, 0, probe->position);
+}
+
+// Whether a `%}` stands before `end`: the text ahead of the host then holds one,
+// whatever the probe finds behind it.
+static bool probe_passed_comment_closer(const BracketProbe *probe, uint32_t end) {
+  const BracketProbeCharacter *text = probe->characters.contents;
+  for (uint32_t i = 1; i < end; ++i)
+    if (text[i].character == '}' && text[i - 1].character == '%') return true;
   return false;
 }
 
@@ -17688,6 +17933,51 @@ static bool parse_attributed_span_mark_begin(Scanner *s, TSLexer *lexer,
   }
   lexer->result_symbol = SQUARE_BRACKET_SPAN_MARK_BEGIN;
   return true;
+}
+
+// The unescaped `]` in the probed alt text: `parse_image_text` counts them down
+// to find the closer the probe found, without pairing brackets again.
+static uint32_t image_text_closers(const BracketProbe *probe) {
+  uint32_t count = 0;
+  for (uint32_t i = 0; i < probe->bracket_close; ++i) {
+    int32_t c = probe->characters.contents[i].character;
+    if (c == '\\' && probe->characters.contents[i + 1].character != '\n' &&
+        probe->characters.contents[i + 1].character != '\r') ++i;
+    else if (c == ']') ++count;
+  }
+  return count;
+}
+
+// Does the bracket just probed have the tail of an image?
+static bool image_tail_ahead(Scanner *s, const BracketProbe *probe) {
+  if (s->blank_collapsed) return false;
+  return (s->state & STATE_BRACKET_STARTS_INLINE_LINK) ||
+         (s->bracket_label_follows && image_label_tokenizes(s, probe, probe->bracket_close));
+}
+
+// A run of an image's alt text, which is source (C2-I-074). Its escapes are the
+// grammar's, its line ends the newline reader's.
+static bool parse_image_text(Scanner *s, TSLexer *lexer) {
+  Inline *image = peek_inline(s);
+  if (!image || image->type != SQUARE_BRACKET_SPAN) return false;
+  bool read = false;
+  while (!lexer->eof(lexer) && !at_line_end(lexer)) {
+    if (lexer->lookahead == ']') {
+      if (!image->literal_closes) break;
+      --image->literal_closes;
+    }
+    if (lexer->lookahead == '\\') {
+      mark_end(s, lexer);
+      advance(s, lexer);
+      if (!at_line_end(lexer) && !lexer->eof(lexer)) break;
+    } else {
+      advance(s, lexer);
+    }
+    read = true;
+    mark_end(s, lexer);
+  }
+  lexer->result_symbol = IMAGE_TEXT;
+  return read;
 }
 
 static bool mark_span_begin(Scanner *s, TSLexer *lexer,
@@ -17769,7 +18059,27 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       }
       bracket_probe_rewind(&probe, 0);
       s->col_base = base;
-      bool balanced = probe_square_bracket_lookahead_states(s, &probe, top);
+      bool image = false;
+      if (s->image_opener) {
+        probe.image_text = true;
+        image = probe_square_bracket_lookahead_states(s, &probe, NULL) && image_tail_ahead(s, &probe);
+        if (!image) {
+          // No image over source text. The brackets then pair around line
+          // comments, as for any `[`.
+          probe.image_text = false;
+          probe.cell_tail = false;
+          bracket_probe_rewind(&probe, 0);
+          s->col_base = base;
+        }
+      }
+      bool balanced = image || probe_square_bracket_lookahead_states(s, &probe, top);
+      if (s->image_opener && balanced && (image || image_tail_ahead(s, &probe))) {
+        push_inline_flagged(s, SQUARE_BRACKET_SPAN, 0, INLINE_BRACED);
+        peek_inline(s)->literal_closes = image_text_closers(&probe);
+        array_delete(&probe.characters);
+        lexer->result_symbol = IMAGE_TEXT_MARK_BEGIN;
+        return true;
+      }
       // Behind `[^` no link text or span starts (C2-I-087). The `]` of a blank
       // label then closes the bracket around it.
       if (valid_symbols[FOOTNOTE_LABEL_MARK_BEGIN]) {
@@ -18166,7 +18476,7 @@ static int32_t past_braced_comment(Scanner *s, TSLexer *lexer, BracketProbe *pro
     // about a later `{%`.
     if (!carve_is_grapheme_extender(lexer->lookahead)) {
       *unclosed |= 1;
-      s->no_closer_kinds |= NO_BRACED_COMMENT_CLOSER;
+      if (!probe_passed_comment_closer(probe, restart)) s->no_closer_kinds |= NO_BRACED_COMMENT_CLOSER;
     }
   }
   bracket_probe_rewind(probe, restart);
@@ -18384,6 +18694,12 @@ static uint32_t plain_pair_widest(const BracketProbe *probe) {
 
 // The tie-break probe of one mode, bounded by the note an earlier unclosed
 // probe in the paragraph left, and leaving one when it reads to the end itself.
+static bool probe_read_backtick(const BracketProbe *probe) {
+  for (uint32_t i = 0; i < probe->position; ++i)
+    if (probe->characters.contents[i].character == '`') return true;
+  return false;
+}
+
 static bool note_probe(Scanner *s, BracketProbe *probe, unsigned mode) {
   NoteProbeTrack track = {.probe = probe};
   array_init(&track.open);
@@ -18397,6 +18713,7 @@ static bool note_probe(Scanner *s, BracketProbe *probe, unsigned mode) {
   if (!closed && !track.bounded && !track.hidden) {
     s->note_probe_note[mode] = true;
     s->note_probe_span[mode] = track.widest + track.atom_extent;
+    if (mode == 0) s->note_probe_ticks = probe_read_backtick(probe);
   }
   // The plain probe read the text to the paragraph end.
   if (!closed && !track.bounded && mode == 0) {
@@ -18419,88 +18736,40 @@ static bool literal_pair_closes(Scanner *s, BracketProbe *probe) {
   return closed;
 }
 
-// How far `note_closer_only_in_code` reads: the notes of one paragraph each read
-// ahead, so the reach keeps the total linear.
-#define NOTE_CODE_REACH 4096
-
-// The plain probe closed a note at a `]` that a code span hides (C2-I-005), and
-// the paragraph holds no other closer: the `^[` is text. Answers yes only where
-// every code span is certain. Behind a brace, an angle bracket, a percent sign,
-// a link tail or a label a backtick may belong to another atom, so any `]` there
-// keeps the probe's answer.
-static bool note_closer_only_in_code(Scanner *s, BracketProbe *probe) {
-  TSLexer *lexer = &probe->lexer;
-  uint32_t closer = probe->position;
-  Block *row = find_block(s, TABLE_ROW);
-  // A continuation row may hold the closer.
-  if (row && (row->flags & BLOCK_FLAG_TABLE_ROW_CONTINUES)) return false;
-  bool certain = true, hidden = false;
-  unsigned depth = 0, marks = 0;
-  int32_t last = '[';
-  bracket_probe_rewind(probe, 0);
-  while (!lexer->eof(lexer)) {
-    if (probe->position > NOTE_CODE_REACH) return false;
-    int32_t c = lexer->lookahead;
-    if (at_line_end(lexer)) {
-      if (row) return hidden;
-      bool heading = one_line_host(s);
-      consume_line_end(s, lexer);
-      uint32_t line = probe->position, base = s->col_base;
-      while (probe->position <= NOTE_CODE_REACH && (lexer->lookahead == ' ' || lexer->lookahead == '\t')) advance(s, lexer);
-      if (probe->position > NOTE_CODE_REACH) return false;
-      bracket_probe_rewind(probe, line);
-      s->col_base = base;
-      uint16_t indent = consume_whitespace(s, lexer);
-      if (at_line_end(lexer) || lexer->eof(lexer)) return hidden;
-      // The line under a heading may continue it.
-      if (heading) return false;
-      if (probe_line_ends_paragraph(s, probe, indent)) return hidden;
-      last = '\n';
-      continue;
-    }
-    if (c == '`') {
-      uint32_t from = probe->position;
-      while (lexer->lookahead == '`' && probe->position <= NOTE_CODE_REACH) advance(s, lexer);
-      uint32_t width = probe->position - from;
-      bool closed = false;
-      while (!closed) {
-        if (lexer->eof(lexer) || at_line_end(lexer) || (row && lexer->lookahead == '|') ||
-            probe->position > NOTE_CODE_REACH) return false;
-        if (lexer->lookahead != '`') {
-          if (lexer->lookahead == ']') {
-            if (!certain) return false;
-            if (probe->position == closer) hidden = true;
-          }
-          advance(s, lexer);
-          continue;
-        }
-        uint32_t run = probe->position;
-        while (lexer->lookahead == '`' && probe->position <= NOTE_CODE_REACH) advance(s, lexer);
-        closed = probe->position - run == width && lexer->lookahead != '`';
-      }
-      last = '`';
-      continue;
-    }
-    if (c == '{' || c == '<' || c == '%' || (c == '(' && last == ']') ||
-        (c == '[' && (last == ']' || carve_is_alnum_ascii(last)))) certain = false;
-    if (c == ']') {
-      if (!certain || depth == 0) return false;
-      --depth;
-    } else if (c == '[') {
-      // The note takes one entry, every mark before this may hold one, and an
-      // opener past the limit is text (C2-I-118).
-      if (inline_depth(s) + ++depth + marks >= MAX_NESTING_DEPTH) return false;
-    } else if (c > ' ' && c < 0x7f && !carve_is_alnum_ascii(c)) {
-      ++marks;
-    }
+// An extension pairs the brackets in its payload before it reads code, so one
+// that holds a backtick may close elsewhere than around its code.
+static bool extension_with_ticks_read(const BracketProbe *probe, uint32_t end) {
+  bool name = false;
+  uint32_t depth = 0;
+  int32_t last = 0;
+  for (uint32_t i = 0; i < end; ++i) {
+    int32_t c = probe->characters.contents[i].character;
+    if (depth && c == '`') return true;
+    if (depth && c == ']') --depth;
+    else if (c == '[' && (depth || (name && last != ':'))) ++depth;
+    if (c == ':') name = true;
+    else if (!carve_is_alnum_ascii(c) && c != '-' && c != '_') name = false;
+    if (c == '\\') ++i;
     last = c;
-    advance(s, lexer);
-    if (c == '\\' && !lexer->eof(lexer) && !at_line_end(lexer)) {
-      last = 'x';
-      advance(s, lexer);
-    }
   }
-  return hidden;
+  return false;
+}
+
+// The plain probe reads code as text, but a code span is read before brackets
+// are paired (C2-I-005, C2-I-089): where a backtick stands in the text it read,
+// or may stand past its bound, the reader that knows the atoms decides.
+static bool note_closes_around_code(Scanner *s, BracketProbe *probe, bool plain) {
+  bool bounded = !plain && s->note_probe_note[0];
+  // In a heading an earlier note may have kept the plain probe from reading at all.
+  bool unread = !plain && !probe->position && peek_block(s) && peek_block(s)->type == HEADING;
+  if (!unread && !(bounded ? s->note_probe_ticks : probe_read_backtick(probe))) return plain;
+  uint32_t closer = probe->position;
+  bracket_probe_rewind(probe, 0);
+  probe->note_text = true;
+  bool closed = scan_qualified_bracket_close(s, probe, NULL);
+  probe->note_text = false;
+  if (!plain) closer = probe->position;
+  return closed != plain && extension_with_ticks_read(probe, closer) ? plain : closed;
 }
 
 static bool parse_inline_note_tie_break(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
@@ -18514,19 +18783,21 @@ static bool parse_inline_note_tie_break(Scanner *s, TSLexer *lexer, const bool *
   if (lexer->lookahead != '[') return false;
   advance(s, lexer);
   mark_end(s, lexer);
+  bool blank = lexer->lookahead == ' ' || lexer->lookahead == '\t';
   while (lexer->lookahead == ' ' || lexer->lookahead == '\t') advance(s, lexer);
   if (lexer->lookahead == ']') return false;
   BracketProbe probe = bracket_probe_new(s, lexer);
+  probe.after_blank = blank;
   uint32_t base = s->col_base;
-  bool closed = note_probe(s, &probe, 0);
+  bool plain = note_probe(s, &probe, 0);
   s->col_base = base;
-  if (closed) {
-    bool text = note_closer_only_in_code(s, &probe);
-    s->col_base = base;
+  bool closed = note_closes_around_code(s, &probe, plain);
+  s->col_base = base;
+  if (closed || plain) {
     array_delete(&probe.characters);
-    if (text) return false;
+    // A plain note that code takes the closer of is text.
     lexer->result_symbol = INLINE_NOTE_BEGIN;
-    return true;
+    return closed;
   }
   // A note that would close only because a caret pair in it opens a footnote
   // reference is text, and those caret pairs are ordinary brackets (C2-I-089).
@@ -18554,13 +18825,25 @@ static bool parse_inline_note_after_caret(Scanner *s, TSLexer *lexer) {
   // (spec corpus 307). The content rule alone does not refuse `^[ ]` - a run
   // of whitespace satisfies it - so the spaces are skipped here and the `]`
   // behind them is what decides.
+  bool blank = lexer->lookahead == ' ' || lexer->lookahead == '\t';
   while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
     advance(s, lexer);
   }
   if (lexer->lookahead == ']') {
     return false;
   }
-  if (!scan_until_bracket_close(s, lexer, NULL)) return false;
+  if (in_caption(s) && !find_inline(s, EXTENSION)) {
+    BracketProbe probe = bracket_probe_new(s, lexer);
+    probe.after_blank = blank;
+    uint32_t base = s->col_base;
+    bool closed = probe_scan_until_bracket_close(s, &probe.lexer, NULL, &probe, NULL);
+    s->col_base = base;
+    closed = note_closes_around_code(s, &probe, closed);
+    array_delete(&probe.characters);
+    if (!closed) return false;
+  } else if (!scan_until_bracket_close(s, lexer, NULL)) {
+    return false;
+  }
   lexer->result_symbol = INLINE_NOTE_BEGIN;
 
   return true;
@@ -19011,7 +19294,7 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
     // part of (a glued mention, a tag, a keyword) reachable.
     //
     // Except a long word that ends at whitespace, or at punctuation that glues
-    // to no word where no `>` can close an autolink around both, and holds no
+    // to no word where no autolink can span both, and holds no
     // keyword: no such token can start inside it, and declining makes this
     // reader and the internal lexer each reread the rest of the word at every
     // character. It is taken whole, with the state this call started from.
@@ -19024,9 +19307,9 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
     if (s->advances - run_start >= LONG_WORD && !keyword && seed_prev == 0 &&
         replay_count == 0 && (at_space || at_punctuation)) {
       mark_end(s, lexer);
-      // An autolink may span the word and its punctuation.
+      // Right behind a `<` an autolink may span the word and its punctuation.
       bool autolink = false;
-      while (!at_space && !lexer->eof(lexer) && !at_line_end(lexer) &&
+      while (!at_space && valid_symbols[AUTOLINK_BODY_AHEAD] && !lexer->eof(lexer) && !at_line_end(lexer) &&
              lexer->lookahead != ' ' && lexer->lookahead != '\t' && lexer->lookahead != '<') {
         autolink = autolink || lexer->lookahead == '@' || lexer->lookahead == ':';
         if (lexer->lookahead == '>') {
@@ -19036,6 +19319,7 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
         advance(s, lexer);
       }
       tree_sitter_carve_external_scanner_deserialize(s, s->entry_state, s->entry_length);
+      s->mid_line = true;
       lexer->result_symbol = LITERAL_RUN;
       return 1;
     }
@@ -19351,7 +19635,7 @@ static bool keeps_inline_notes(TokenType token) {
   case HIGHLIGHTED_QUALIFIED_MARK_BEGIN: case LITERAL_STAR: case LITERAL_SLASH:
   case LITERAL_SLASH_BOUNDARY: case AFTER_BARE_CLOSER: case IMAGE_SPAN_MARK_BEGIN:
   case CARET_BRACKET_MARK_BEGIN: case FOOTNOTE_LABEL_MARK_BEGIN: case LINK_TEXT_MARK_BEGIN:
-  case TRAILING_COMMENT: case LINK_LABEL_START:
+  case IMAGE_TEXT_MARK_BEGIN: case IMAGE_TEXT: case TRAILING_COMMENT: case LINK_LABEL_START:
   // A code span holds no delimiter, so it changes no closer probe's answer.
   case VERBATIM_BEGIN: case VERBATIM_CONTENT: case VERBATIM_END:
     return true;
@@ -19705,13 +19989,14 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
     if (!keeps_inline_notes(lexer->result_symbol)) {
       s->caret_ordinary = 0;
       if (!s->open_inline->size) s->root_phantoms = 0;
-      s->no_closer_kinds = 0;
+      // A note's own tokens change no text a probe reads; whether a note is open is part
+      // of the probe's scope (`closer_probe_scope`, `bracket_note_scope`).
+      bool note_token = lexer->result_symbol == INLINE_NOTE_MARK_BEGIN ||
+                        lexer->result_symbol == INLINE_NOTE_BEGIN || lexer->result_symbol == INLINE_NOTE_END;
+      if (!note_token) s->no_closer_kinds = 0;
       s->closer_ahead_kinds = 0;
       s->link_tail_open_line = false;
-      // A note's own tokens change no text a bracket probe reads; whether a
-      // note is open is part of the probe's scope (`bracket_note_scope`).
-      if (lexer->result_symbol != INLINE_NOTE_MARK_BEGIN && lexer->result_symbol != INLINE_NOTE_BEGIN &&
-          lexer->result_symbol != INLINE_NOTE_END && !comment_token_on_one_line(s, emitted) &&
+      if (!note_token && !comment_token_on_one_line(s, emitted) &&
           emitted != BLOCK_QUOTE_CONTINUATION)
         s->bracket_span_note = s->plain_run_note = false;
     }
@@ -19719,7 +20004,8 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
     // token changes nothing a probe read; a paragraph end before it has
     // cleared the notes already (#790).
     if (!keeps_probe_notes(lexer->result_symbol) && emitted != BLOCK_QUOTE_CONTINUATION) {
-      s->note_probe_note[0] = s->note_probe_note[1] = false;
+      s->note_probe_note[0] = s->note_probe_note[1] = s->note_probe_ticks = false;
+      s->note_code_span = 0;
       s->plain_pair_note = false;
       s->close_none_ahead = false;
     }
@@ -19885,6 +20171,11 @@ static bool caption_host_line_ahead(Scanner *s, BracketProbe *probe) {
 
 static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   s->plus_scan_spent = false;
+  if (valid_symbols[IMAGE_TEXT] && !valid_symbols[ERROR]) {
+    if (parse_image_text(s, lexer)) return true;
+    // It stands behind the `\` of an escape.
+    if (s->host_advances) return false;
+  }
   // The line was read whole at `{$`. The value is one line of inline content,
   // a heading of level 0 that no later line continues.
   if (valid_symbols[SNIPPET_VALUE_BEGIN] && !valid_symbols[ERROR] &&
@@ -22243,7 +22534,8 @@ static void init_scalars(Scanner *s) {
   s->bracket_note_natural = false;
   s->plain_run_note = false;
   s->plain_run_drop = 0;
-  s->note_probe_note[0] = s->note_probe_note[1] = false;
+  s->note_probe_note[0] = s->note_probe_note[1] = s->note_probe_ticks = false;
+  s->note_code_span = 0;
   s->note_probe_span[0] = s->note_probe_span[1] = 0;
   s->plain_pair_note = false;
   s->plain_pair_span = 0;
@@ -22396,7 +22688,7 @@ unsigned tree_sitter_carve_external_scanner_serialize(void *payload,
   for (size_t i = 0; i < s->open_inline->size; ++i) {
     Inline *e = *array_get(s->open_inline, i);
     if ((e->type == SQUARE_BRACKET_SPAN && (e->flags & INLINE_LABEL)) || e->type == LITERAL_BRACKET || e->type == EXTENSION) label_bytes += 3;
-    else if (e->type >= EMPHASIS && e->type <= BOLD_ITALIC && e->literal_closes >= UINT8_MAX) label_bytes += 4;
+    else if (wide_literal_closes(e->type, e->flags) && e->literal_closes >= UINT8_MAX) label_bytes += 4;
   }
   if (s->open_blocks->size > UINT8_MAX ||
       s->open_blocks->size >
@@ -22466,7 +22758,7 @@ unsigned tree_sitter_carve_external_scanner_serialize(void *payload,
     // Inline types fit in the low six bits; the top two carry the flags.
     buffer[size++] = (char)((uint8_t)x->type | (uint8_t)(x->flags << 6));
     buffer[size++] = (char)x->data;
-    bool wide_format = x->type >= EMPHASIS && x->type <= BOLD_ITALIC && x->literal_closes >= UINT8_MAX;
+    bool wide_format = wide_literal_closes(x->type, x->flags) && x->literal_closes >= UINT8_MAX;
     buffer[size++] = wide_format ? (char)UINT8_MAX : (char)x->literal_closes;
     if ((x->type == SQUARE_BRACKET_SPAN && (x->flags & INLINE_LABEL)) || x->type == LITERAL_BRACKET || x->type == EXTENSION) {
       buffer[size++] = (char)(x->literal_closes >> 8);
@@ -22489,10 +22781,10 @@ unsigned tree_sitter_carve_external_scanner_serialize(void *payload,
                    !(s->bracket_pair_span & BRACKET_NOTE_ATOM_OPEN);
   bool plain_note = span_note && s->plain_run_note;
   bool probe_note = s->note_probe_note[0] || s->note_probe_note[1] || s->plain_pair_note ||
-                    s->close_none_ahead;
+                    s->close_none_ahead || s->note_code_span;
   bool notes = (s->no_closer_kinds || ahead || s->link_tail_open_line || span_note || probe_note) &&
                size + 4 + (ahead ? 2 : 0) + (bounded ? 2 : 0) + (span_note ? 6 : 0) + (plain_note ? 4 : 0) +
-                   (probe_note ? 12 : 0) + (plus_extension ? 3 : 0) +
+                   (probe_note ? 12 : 0) + (s->note_code_span ? 4 : 0) + (plus_extension ? 3 : 0) +
                    (row_extension ? 1 : 0) + (chain_extension ? 1 : 0) +
                    (caret_extension ? 2 : 0) + ext_bytes + 3 <=
                    TREE_SITTER_SERIALIZATION_BUFFER_SIZE;
@@ -22503,12 +22795,18 @@ unsigned tree_sitter_carve_external_scanner_serialize(void *payload,
                      (probe_note ? 1u << 11 : 0);
     if (probe_note) {
       // Each span is stored plus one; zero means no note. The third word is
-      // `plain_pair_span`, its top bit `close_none_ahead`.
+      // `plain_pair_span`. The top bits are `note_probe_ticks`, whether
+      // `note_code_span` stands before the words, and `close_none_ahead`.
+      if (s->note_code_span) {
+        for (unsigned shift = 0; shift < 32; shift += 8)
+          buffer[size++] = (char)(s->note_code_span >> shift);
+      }
       for (unsigned mode = 0; mode < 3; ++mode) {
         bool note = mode < 2 ? s->note_probe_note[mode] : s->plain_pair_note;
         uint32_t span = mode < 2 ? s->note_probe_span[mode] : s->plain_pair_span;
         uint32_t word = note ? (span < UINT32_MAX ? span + 1 : span) : 0;
-        if (mode == 2) word = (word & ~(UINT32_C(1) << 31)) | (s->close_none_ahead ? UINT32_C(1) << 31 : 0);
+        bool top = mode == 0 ? s->note_probe_ticks : mode == 1 ? s->note_code_span != 0 : s->close_none_ahead;
+        word = (word & ~(UINT32_C(1) << 31)) | (top ? UINT32_C(1) << 31 : 0);
         for (unsigned shift = 0; shift < 32; shift += 8)
           buffer[size++] = (char)(word >> shift);
       }
@@ -22686,21 +22984,30 @@ void tree_sitter_carve_external_scanner_deserialize(void *payload, char *buffer,
       if (s->no_closer_kinds & 1u << 11) {
         s->no_closer_kinds &= ~(1u << 11);
         if (length < 12) return;
+        bool code_note = false;
         for (unsigned mode = 0; mode < 3; ++mode) {
           uint32_t word = 0;
           for (unsigned i = 0; i < 4; ++i)
             word |= (uint32_t)(uint8_t)buffer[length - 12 + 4 * mode + i] << (8 * i);
+          bool top = (word >> 31) != 0;
+          word &= ~(UINT32_C(1) << 31);
           if (mode < 2) {
+            *(mode ? &code_note : &s->note_probe_ticks) = top;
             s->note_probe_note[mode] = word != 0;
             s->note_probe_span[mode] = word ? word - 1 : 0;
           } else {
-            s->close_none_ahead = (word >> 31) != 0;
-            word &= ~(UINT32_C(1) << 31);
+            s->close_none_ahead = top;
             s->plain_pair_note = word != 0;
             s->plain_pair_span = word ? word - 1 : 0;
           }
         }
         length -= 12;
+        if (code_note) {
+          if (length < 4) return;
+          for (unsigned i = 0; i < 4; ++i)
+            s->note_code_span |= (uint32_t)(uint8_t)buffer[length - 4 + i] << (8 * i);
+          length -= 4;
+        }
       }
     }
     size_t size = 0;
@@ -22772,7 +23079,7 @@ void tree_sitter_carve_external_scanner_deserialize(void *payload, char *buffer,
         literal_closes |= (uint32_t)(uint8_t)buffer[size++] << 16;
         literal_closes |= (uint32_t)(uint8_t)buffer[size++] << 24;
       }
-      else if (inline_type >= EMPHASIS && inline_type <= BOLD_ITALIC && literal_closes == UINT8_MAX) {
+      else if (wide_literal_closes(inline_type, packed >> 6) && literal_closes == UINT8_MAX) {
         if (size + 4 > length) break;
         literal_closes = 0;
         for (unsigned shift = 0; shift < 32; shift += 8)

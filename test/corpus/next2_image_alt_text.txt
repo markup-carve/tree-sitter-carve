@@ -1,0 +1,206 @@
+=========================================================
+C2-I-074: strong text and a footnote reference are source
+=========================================================
+![*bold* [^f]](a)
+
+[^f]: hi
+
+---
+
+(document
+  (paragraph
+    (inline_image
+      (image_description)
+      (inline_link_destination)))
+  (footnote
+    (footnote_marker_begin)
+    (reference_label)
+    (footnote_marker_end)
+    (footnote_content
+      (paragraph))))
+
+=========================================
+C2-I-074: no line comment in the alt text
+=========================================
+![a %% b](u)
+
+---
+
+(document
+  (paragraph
+    (inline_image
+      (image_description)
+      (inline_link_destination))))
+
+===============================================
+C2-I-074: a caret bracket around a line comment
+===============================================
+![a [^ %% b] c](u)
+
+---
+
+(document
+  (paragraph
+    (inline_image
+      (image_description)
+      (inline_link_destination))))
+
+=========================================
+C2-I-074: escapes stay nodes, in code too
+=========================================
+![a \] \* `\_` b](u)
+
+---
+
+(document
+  (paragraph
+    (inline_image
+      (image_description
+        (backslash_escape)
+        (backslash_escape)
+        (backslash_escape))
+      (inline_link_destination))))
+
+==========================================
+C2-I-074: a bracket in code closes nothing
+==========================================
+![a `]` *b*](u) *c*
+
+---
+
+(document
+  (paragraph
+    (inline_image
+      (image_description)
+      (inline_link_destination))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))
+
+============================================
+C2-I-074: a table cell with an unclosed tick
+============================================
+| ![a `*b*](u) | *c* |
+
+---
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (inline_image
+          (image_description)
+          (inline_link_destination)))
+      (table_cell
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+=========================================================================
+C2-I-074: an extension, a mention, an autolink and a math span are source
+=========================================================================
+![:x[a] @b <http://c.d> $`e` {=f=}](u)
+
+---
+
+(document
+  (paragraph
+    (inline_image
+      (image_description)
+      (inline_link_destination))))
+
+===============================================================
+C2-I-074: the alt text runs over lines, a comment line included
+===============================================================
+> ![*a*
+> %% ]
+> b](u)
+
+---
+
+(document
+  (block_quote
+    (block_quote_marker)
+    (content
+      (paragraph
+        (inline_image
+          (image_description)
+          (inline_link_destination))))))
+
+=========================
+C2-I-074: the label forms
+=========================
+![*a*][r] and ![*b*][]
+
+[r]: u
+
+---
+
+(document
+  (paragraph
+    (full_reference_image
+      (image_description)
+      (link_label))
+    (collapsed_reference_image
+      (image_description)))
+  (link_reference_definition
+    (link_label)
+    (link_destination)))
+
+=======================================================
+C2-I-074: brackets that form no image keep their markup
+=======================================================
+![*a*] b
+
+---
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))
+
+=============================================================
+C2-I-074: a reference label starts on the line of its bracket
+=============================================================
+![a][
+b]
+
+---
+
+(document
+  (paragraph))
+
+======================================================
+C2-I-074: an image in a strong span holding its marker
+======================================================
+*a ![b* c](u) d*
+
+---
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (inline_image
+          (image_description)
+          (inline_link_destination)))
+      (strong_end))))
+
+==================================================
+C2-I-074: brackets that pair around a line comment
+==================================================
+![a %% [
+b](u)
+
+---
+
+(document
+  (paragraph
+    (inline_image
+      (image_description)
+      (inline_link_destination))))

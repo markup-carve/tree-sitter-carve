@@ -1,0 +1,282 @@
+================================================================================
+C2-I-024: a comment behind the note's first space takes the closer
+================================================================================
+
+^[`[` ^[ %% ]
+
+= End
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (verbatim
+      begin_marker: (verbatim_marker_begin)
+      content: (content)
+      end_marker: (verbatim_marker_end))
+    (trailing_comment))
+  (section
+    heading: (heading
+      marker: (marker)
+      content: (content))))
+
+================================================================================
+C2-I-024: the same in a table cell
+================================================================================
+
+| ^[`[` ^[ %% ] |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (verbatim
+          begin_marker: (verbatim_marker_begin)
+          content: (content)
+          end_marker: (verbatim_marker_end))
+        (trailing_comment)))))
+
+================================================================================
+C2-I-074: a mark before a line comment in an image's text closes no span
+================================================================================
+
+*a ![b* %% c](u)
+
+= End
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_image
+      description: (image_description)
+      destination: (inline_link_destination)))
+  (section
+    heading: (heading
+      marker: (marker)
+      content: (content))))
+
+================================================================================
+C2-I-074: the span closes behind such an image
+================================================================================
+
+*a ![b* %% c](u) d* e
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      begin_marker: (strong_begin)
+      content: (content
+        (inline_image
+          description: (image_description)
+          destination: (inline_link_destination)))
+      end_marker: (strong_end))))
+
+================================================================================
+C2-I-089: a note ends at a blank line behind a hard break
+================================================================================
+
+^[a\
+
+`[`]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (hard_line_break))
+  (paragraph
+    (verbatim
+      begin_marker: (verbatim_marker_begin)
+      content: (content)
+      end_marker: (verbatim_marker_end))))
+
+================================================================================
+C2-I-069: a link's text ends at a blank line behind a hard break
+================================================================================
+
+[a\
+
+b](u)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (hard_line_break))
+  (paragraph))
+
+================================================================================
+C2-I-024: a comment behind a note's first space takes its only closer
+================================================================================
+
+^[ %% ](u)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (trailing_comment)))
+
+================================================================================
+C2-I-024: a star before an unclosed image and note stays text
+================================================================================
+
+*![a^[ %% `](u)*
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (trailing_comment)))
+
+================================================================================
+C2-I-075: a mark in an image's label closes no span
+================================================================================
+
+*a ![photo][ref*]
+
+[ref*]: u
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (full_reference_image
+      description: (image_description)
+      label: (link_label)))
+  (link_reference_definition
+    label: (link_label)
+    destination: (link_destination)))
+
+================================================================================
+C2-I-074: a collapsed image with a comment in its text
+================================================================================
+
+*a ![b* %% c][]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (collapsed_reference_image
+      description: (image_description))))
+
+================================================================================
+C2-I-074: a bracket below an image with a comment in its text
+================================================================================
+
+*a ![b* %% c](u)
+end ]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_image
+      description: (image_description)
+      destination: (inline_link_destination))))
+
+================================================================================
+C2-I-074: an image with a comment behind an unclosed one
+================================================================================
+
+*a ![x ![b* %% c](u)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_image
+      description: (image_description)
+      destination: (inline_link_destination))))
+
+================================================================================
+C2-I-074: 256 bracket pairs in an image's text
+================================================================================
+
+![[x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] [x] ](u)
+
+= End
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_image
+      description: (image_description)
+      destination: (inline_link_destination)))
+  (section
+    heading: (heading
+      marker: (marker)
+      content: (content))))
+
+================================================================================
+A wrapped image label in an extension
+================================================================================
+
+*a* :x[![foo][r
+b]]
+
+= End
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      begin_marker: (strong_begin)
+      content: (content)
+      end_marker: (strong_end))
+    (extension_inline
+      (extension_marker_begin)
+      content: (content)))
+  (section
+    heading: (heading
+      marker: (marker)
+      content: (content))))
+
+================================================================================
+C2-I-076: a bracket in a label behind code in a note
+================================================================================
+
+^[look `]` at [foo][ref[abc] here]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_note
+      content: (content
+        (verbatim
+          begin_marker: (verbatim_marker_begin)
+          content: (content)
+          end_marker: (verbatim_marker_end))
+        (full_reference_link
+          text: (link_text)
+          label: (link_label))))))
+
+================================================================================
+C2-B-154: a note with code closes on the heading's next line
+================================================================================
+
+# x ^[`]` a
+  b]
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    heading: (heading
+      marker: (marker)
+      content: (content
+        (inline_note
+          content: (content
+            (verbatim
+              begin_marker: (verbatim_marker_begin)
+              content: (content)
+              end_marker: (verbatim_marker_end))))))))

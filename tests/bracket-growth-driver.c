@@ -54,7 +54,26 @@ static const Shape SHAPES[] = {
     {"glued ^[^[[b]] notes (#794)", "", "^[^[[b]] ", "\n"},
     {"comments behind \\^[ in a row (#796)", "| ", "\\^[ {%c%} x ", " |\n"},
     {"caret pairs behind \\^[ in a row (#796)", "| ", "\\^[ ^[b] x ", " |\n"},
+    {"image brackets around a line comment", "", "![a %% b] c\n", "\n"},
+    {"unclosed image brackets around a line comment", "", "![a [b] %% c]\n", "\n"},
+    {"image openers behind a star and a comment", "*", "![a* %% b\n", "\n"},
+    {"stars before unclosed images with comments", "", "*x ![a* %% b\n", "\n"},
+    {"refused notes with an opener in code", "", "^[ [^[b]] x `[` ", "\n"},
+    {"unclosed images behind a star", "*", "![a ", "\n"},
+    {"notes with a bracket in code", "", "^[a `[` b] ", "\n"},
+    {"refused notes with a closer in code", "", "^[a `]` b ", "\n"},
+    {"refused ^[ [^[b]] notes with code", "", "^[ [^[b]] x `q` ", "\n"},
+    {"glued ^[^ notes with code in a row", "| ", "^[^[b] x `q` ", " |\n"},
+    {"stars before notes that hold one", "", "*x ^[b* c] ", "\n"},
+    {"unclosed stars in and before notes", "", "*x ^[*b c] ", "\n"},
     {"a long word before a period", "See ", "abc123def0", ".pdf\n"},
+    // Words of 260 characters, the scanner's LONG_WORD and more.
+    {"long words joined by periods (#844)", "",
+     "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij"
+     "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij"
+     "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij"
+     "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij.",
+     "\n"},
 };
 
 static char *build(const Shape *shape, size_t chars, uint32_t *length) {
