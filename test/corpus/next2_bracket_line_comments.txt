@@ -21,8 +21,7 @@ C2-I-074: an image's alt text holds no line comment
 (document
   (paragraph
     (inline_image
-      description: (image_description
-        (trailing_comment))
+      description: (image_description)
       destination: (inline_link_destination))))
 
 ================================================================================

@@ -54,6 +54,8 @@ static const Shape SHAPES[] = {
     {"glued ^[^[[b]] notes (#794)", "", "^[^[[b]] ", "\n"},
     {"comments behind \\^[ in a row (#796)", "| ", "\\^[ {%c%} x ", " |\n"},
     {"caret pairs behind \\^[ in a row (#796)", "| ", "\\^[ ^[b] x ", " |\n"},
+    {"image brackets around a line comment", "", "![a %% b] c\n", "\n"},
+    {"unclosed image brackets around a line comment", "", "![a [b] %% c]\n", "\n"},
     {"a long word before a period", "See ", "abc123def0", ".pdf\n"},
 };
 

@@ -130,11 +130,7 @@ C2-B-197: a caption below an image with a bracket in code
 (document
   (paragraph
     (inline_image
-      (image_description
-        (verbatim
-          (verbatim_marker_begin)
-          (content)
-          (verbatim_marker_end)))
+      (image_description)
       (inline_link_destination)))
   (caption
     (caption_marker)

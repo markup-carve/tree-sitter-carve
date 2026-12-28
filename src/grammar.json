@@ -11876,19 +11876,32 @@
           },
           {
             "type": "SYMBOL",
-            "name": "_image_span_mark_begin"
+            "name": "_image_text_mark_begin"
           },
           {
-            "type": "CHOICE",
-            "members": [
-              {
-                "type": "SYMBOL",
-                "name": "_inline"
-              },
-              {
-                "type": "BLANK"
-              }
-            ]
+            "type": "REPEAT",
+            "content": {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "_image_text"
+                },
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "_image_escape"
+                  },
+                  "named": true,
+                  "value": "backslash_escape"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "_newline_inline"
+                }
+              ]
+            }
           },
           {
             "type": "ALIAS",
@@ -11905,6 +11918,13 @@
     "_image_description_begin": {
       "type": "STRING",
       "value": "!["
+    },
+    "_image_escape": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "\\\\[^\\r\\n]"
+      }
     },
     "_link": {
       "type": "CHOICE",
@@ -15495,6 +15515,14 @@
     {
       "type": "SYMBOL",
       "name": "_opener_attribute_begin"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_image_text_mark_begin"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_image_text"
     }
   ],
   "inline": [
