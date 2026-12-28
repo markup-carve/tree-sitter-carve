@@ -305,3 +305,73 @@ A long cell goes on behind a pipe in a link title
               (inline_link_destination
                 (link_title))))
           (strong_end))))))
+
+================================================================================
+A label holds the pipe behind a long cell
+================================================================================
+| *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a [t][a|b] *x* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (full_reference_link
+          (link_text)
+          (link_label))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+A note open before a long cell holds a pipe
+================================================================================
+| ^[AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA *a|b] *x* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (inline_note
+          (content))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+An exclamation bracket behind a slash that opened nothing
+================================================================================
+:x[/] ![a *b* c]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))
+
+================================================================================
+An extension with an empty image text behind a slash that opened nothing
+================================================================================
+:x[/]:y[![]]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))
+    (extension_inline
+      (extension_marker_begin)
+      (content))))

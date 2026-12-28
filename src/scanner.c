@@ -911,7 +911,7 @@ typedef struct {
   bool probe_unclosable;
   // The text the probe read holds a `%%`.
   bool probe_line_comment;
-  // The `|` the probe stopped at may stand inside a construct (`probe_may_hide_pipe`).
+  // The `|` the probe stopped at may stand inside a construct (`cell_ends_at_pipe`).
   bool probe_hides_pipe;
   // Where the first mark between two word characters stands, 0 for none, and
   // whether every opener before it meets it so.
@@ -16774,20 +16774,45 @@ static bool extension_line_ends_block(Scanner *s, BracketProbe *probe, uint16_t 
   return ends;
 }
 
+// A note on a shorter text would only keep equal parse versions apart.
+#define LONG_MARK_PROBE 128
+
+// The `|` behind the probed text ends the cell: nothing in the text, and
+// nothing open around it, can hold a `|` of its own.
+static bool cell_ends_at_pipe(Scanner *s, const BracketProbe *probe) {
+  for (uint32_t i = 0; i < s->open_inline->size; ++i) {
+    const Inline *e = *array_get(s->open_inline, i);
+    if (e->type == INLINE_NOTE || e->type == CURLY_BRACKET_SPAN ||
+        (e->type == SQUARE_BRACKET_SPAN && (e->flags & INLINE_LABEL)) ||
+        (e->type != EXTENSION && (e->flags & INLINE_BRACED))) return false;
+  }
+  const BracketProbeCharacter *text = probe->characters.contents;
+  for (uint32_t i = 0; i < probe->characters.size; ++i) {
+    int32_t c = text[i].character, previous = i ? text[i - 1].character : ' ';
+    if (c > 0 && c < 0x80 && strchr("`{}<$\\\"", c)) return false;
+    if (c == '[' && (previous == ']' || previous == '^')) return false;
+    if (c == '^' && previous == '[') return false;
+    if (c == '\'' && !carve_is_word(previous)) return false;
+    if (previous == ':' && carve_is_word(c)) return false;
+  }
+  return true;
+}
+
 // Each bracket of the payload before `end` pairs with one that every reader
 // pairs it with: no character hides a bracket, no pair closes inside a
-// destination that opened in it, and no note is open across a span, which
-// takes the note's `]` as text.
+// destination that opened in it, no note is open across a span, which takes
+// the note's `]` as text, and a `(` follows each pair. Another pair may leave
+// its bracket entry behind (`:y[![]]`).
 static bool payload_brackets_paired(const BracketProbe *probe, uint32_t end) {
   const BracketProbeCharacter *text = probe->characters.contents;
   Array(int32_t) open;
   array_init(&open);
-  bool paired = true;
+  bool paired = end > LONG_MARK_PROBE;
   for (uint32_t i = 0; paired && i < end; ++i) {
     int32_t c = text[i].character;
     int32_t top = open.size ? *array_back(&open) : 0;
     if (c == '[' || (c == '(' && (top == '(' || (i && text[i - 1].character == ']')))) array_push(&open, c);
-    else if (c == ']') paired = top == '[' && array_pop(&open);
+    else if (c == ']') paired = top == '[' && text[i + 1].character == '(' && array_pop(&open);
     else if (c == ')' && top == '(') (void)array_pop(&open);
     else if (c == '\n' || c == '\r' || (c == '^' && text[i + 1].character == '[') || (c > 0 && c < 0x80 && strchr("\\`<{%\"'", c))) paired = false;
   }
@@ -17488,21 +17513,6 @@ static bool closer_last_on_line(Scanner *s, TSLexer *lexer, char bare) {
   return true;
 }
 
-// The `|` that ends the text may stand in a note, a brace or a title, not
-// behind the cell.
-static bool probe_may_hide_pipe(const BracketProbe *probe) {
-  const BracketProbeCharacter *text = probe->characters.contents;
-  for (uint32_t i = 1; i < probe->characters.size; ++i) {
-    int32_t previous = text[i - 1].character, c = text[i].character;
-    if ((previous == '^' && c == '[') || (is_destination_space(previous) && (c == '"' || c == '\''))) return true;
-    if (previous == '{' && !(c > 0 && c < 0x80 && strchr("*_/~=^,-+", c))) return true;
-  }
-  return false;
-}
-
-// A note on a shorter text would only keep equal parse versions apart.
-#define LONG_MARK_PROBE 128
-
 // Each `bare` in the probed text stands before a word character, so none
 // closes, whatever the opener and the constructs around it.
 static bool no_mark_closes(const BracketProbe *probe, char bare) {
@@ -17532,7 +17542,7 @@ static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char b
       advance(s, &probe.lexer);
     read_all = probe.lexer.eof(&probe.lexer) || at_line_end(&probe.lexer);
   }
-  s->probe_hides_pipe = probe_may_hide_pipe(&probe);
+  s->probe_hides_pipe = find_block(s, TABLE_ROW) && !cell_ends_at_pipe(s, &probe);
   s->probe_line_comment = probe_comment_between(&probe, 0, probe.characters.size);
   s->probe_unclosable = !closer && s->probe_reached_end && read_all && probe.characters.size > LONG_MARK_PROBE &&
                         no_mark_closes(&probe, bare);
@@ -17827,7 +17837,8 @@ static bool probe_scan_inline_link_tail(Scanner *s, TSLexer *lexer, char bare, b
     // to be the first: an earlier one may still close.
     bool noted = cut ? cut_tail_holds(s, cut) : s->link_tail_note;
     if (read > SHORT_LINK_TAIL && widest < UINT32_C(1) << 27 && on_line && !covered && !noted && first_link_tail(reader, start) &&
-        (!at_space || last_link_tail(s, reader))) {
+        (!at_space || last_link_tail(s, reader)) &&
+        (!(cut & LINK_TAIL_IN_CELL) || cell_ends_at_pipe(s, reader))) {
       if (cut) {
         s->cut_tail_note = cut;
         s->cut_tail_eof = ended_at_eof;
@@ -18334,7 +18345,9 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       (IS_NOTE_NEXT_TOKEN(s->after_closer_col)
            ? s->note_here
            : s->after_closer_col == line_column(s, lexer));
-  bool bare = (s->state & STATE_BARE_SPAN_OPENER) != 0;
+  // A mark that opened nothing leaves the bit to the bracket behind it.
+  bool bare = (s->state & STATE_BARE_SPAN_OPENER) != 0 && inline_type != SQUARE_BRACKET_SPAN &&
+              inline_type != PARENS_SPAN && inline_type != CURLY_BRACKET_SPAN;
   s->state &= ~STATE_BARE_SPAN_OPENER;
   if (!valid_symbols[IN_FALLBACK] &&
       carve_is_grapheme_extender(lexer->lookahead)) return false;
