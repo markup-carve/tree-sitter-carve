@@ -17668,12 +17668,27 @@ static bool no_mark_closes(const BracketProbe *probe, char bare) {
   return true;
 }
 
+// A closer probe skipped only code spans, or only bracket pairs with their
+// tails, in this text: an opener behind the first one, a pair's own scope aside,
+// reads on to the same closer.
+static bool probe_skips_plainly(const BracketProbe *probe) {
+  bool ticks = false, brackets = false;
+  for (uint32_t i = 0; i < probe->characters.size; ++i) {
+    int32_t c = probe->characters.contents[i].character;
+    if (c > 0 && c < 0x80 && strchr("<{\\%|$\"'^!:", c)) return false;
+    ticks = ticks || c == '`';
+    brackets = brackets || c == '[';
+  }
+  return !ticks || !brackets;
+}
+
 static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char bare,
                                               bool *combined_literal, bool *last_on_line) {
   BracketProbe probe = bracket_probe_new(s, lexer);
   bool closer = probe_bare_closer_skips_brackets(s, &probe, bare, combined_literal);
   if (last_on_line)
-    *last_on_line = closer && !s->probe_skipped_opaque && !s->probe_crossed_line &&
+    *last_on_line = closer && !s->probe_crossed_line &&
+                    (!s->probe_skipped_opaque || (probe.characters.size > LONG_MARK_PROBE && probe_skips_plainly(&probe))) &&
                     closer_last_on_line(s, &probe.lexer, bare);
   bool read_all = true;
   if (!closer && s->probe_reached_end && probe.extension_cut) {
