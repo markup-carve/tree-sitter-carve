@@ -18353,7 +18353,9 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
   s->state &= ~STATE_BARE_SPAN_OPENER;
   // A mark that opened nothing leaves the bit to the bracket behind it, whose
   // token may then swallow its own `]`.
-  if (bare && (inline_type == SQUARE_BRACKET_SPAN || inline_type == PARENS_SPAN || inline_type == CURLY_BRACKET_SPAN))
+  bool stale_bare = bare && (inline_type == SQUARE_BRACKET_SPAN || inline_type == PARENS_SPAN ||
+                             inline_type == CURLY_BRACKET_SPAN);
+  if (stale_bare)
     for (uint32_t i = 0; i < s->open_inline->size; ++i) {
       Inline *e = *array_get(s->open_inline, i);
       if (e->type == EXTENSION) e->flags &= (uint8_t)~INLINE_PAIRED_PAYLOAD;
@@ -18540,6 +18542,7 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       mark_end(s, lexer);
       bare_closer_skips_brackets(s, lexer, inline_marker(inline_type), NULL);
     } else if (bare && inline_type != BOLD_ITALIC && !(s->unclosable_kinds & NO_ROW_NOTES) &&
+               !(stale_bare && find_block(s, TABLE_ROW)) &&
                !find_inline_in_scope(s, inline_type)) {
       // The real-span branch declines here without a token, which drops its
       // no-closer note; this token keeps it, so later openers skip the probe.

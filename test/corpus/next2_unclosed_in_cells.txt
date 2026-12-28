@@ -344,6 +344,28 @@ A note open before a long cell holds a pipe
           (strong_end))))))
 
 ================================================================================
+A link behind a mark that opened nothing in a cell
+================================================================================
+| :x[/[]^a[[^[a](:y[ ]](u)]|a] |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (extension_inline
+          (extension_marker_begin)
+          (content))
+        (inline_link
+          (link_text
+            (extension_inline
+              (extension_marker_begin)
+              (content)))
+          (inline_link_destination)))
+      (table_cell))))
+
+================================================================================
 An extension with an empty image text behind a slash that opened nothing
 ================================================================================
 :x[/]:y[![]]
