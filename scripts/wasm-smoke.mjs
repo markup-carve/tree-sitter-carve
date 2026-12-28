@@ -74,6 +74,33 @@ for (const [label, module] of versions) {
     `${label} returned different highlight captures`,
   );
 
+  // Behind an extension's closer the scanner reads on to tell it from another
+  // `]`: up to the end of input, where 0.22 loses the token after a column read,
+  // and over a gap between included ranges that hides a line end.
+  const closer = ":x[[a] b]";
+  const hidden = `${closer} \n${"x".repeat(41)}`;
+  const gap = [
+    [0, 0, 0, closer.length + 1],
+    [1, closer.length + 2, 0, 41],
+  ].map(([row, startIndex, column, length]) => ({
+    startIndex,
+    endIndex: startIndex + length,
+    startPosition: { row, column },
+    endPosition: { row, column: column + length },
+  }));
+  const closerCases = [30, 31, 32, 33, 34].map((n) => [
+    closer + "x".repeat(n),
+  ]);
+  for (const [source, includedRanges] of [...closerCases, [hidden, gap]]) {
+    const closed = parser.parse(source, null, { includedRanges });
+    assert.match(
+      closed.rootNode.toString(),
+      /^\(document \(paragraph \(extension_inline [^E]*$/,
+      `${label} lost the closer of ${JSON.stringify(source)}`,
+    );
+    closed.delete();
+  }
+
   for (const query of queries.values()) query.delete?.();
   tree.delete();
   parser.delete();

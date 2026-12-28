@@ -62,7 +62,7 @@ Closing bracket of an extension behind stars and images
 A bracket with the closer's text behind it is not the closer
 ================================================================================
 
-:x[a] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx b] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx c] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+:x[[a]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx *b* c]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 --------------------------------------------------------------------------------
 
@@ -70,13 +70,17 @@ A bracket with the closer's text behind it is not the closer
   (paragraph
     (extension_inline
       (extension_marker_begin)
-      (content))))
+      (content
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
 
 ================================================================================
 Equal text behind every bracket of an extension
 ================================================================================
 
-:x[`a]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+:x[[a]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx *b* [c]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx /d/ `e]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` f]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 --------------------------------------------------------------------------------
 
@@ -84,7 +88,15 @@ Equal text behind every bracket of an extension
   (paragraph
     (extension_inline
       (extension_marker_begin)
-      (content))))
+      (content
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))
+        (emphasis
+          (emphasis_begin)
+          (content)
+          (emphasis_end))))))
 
 ================================================================================
 A hard break right before the closing bracket

@@ -668,10 +668,10 @@ static uint32_t extension_close_column(const Inline *extension) {
 static const uint8_t EXTENSION_FALLBACK = 1 << 0;
 
 // What stands behind an extension's closer, in the seven bits above
-// `EXTENSION_FALLBACK`: the characters to the line end where they are fewer
-// than `CLOSER_TEXT`, else a hash of that many. A `]` with other text behind it
-// is not the closer, which spares the column read. `CLOSER_BY_COLUMN` leaves
-// the column alone to tell.
+// `EXTENSION_FALLBACK`: the characters to the line end where they are at most
+// `CLOSER_TEXT`, else a hash of that many. A `]` with other text behind it is
+// not the closer, which spares the column read. `CLOSER_BY_COLUMN` leaves the
+// column alone to tell.
 #define CLOSER_TEXT 32
 #define CLOSER_BY_COLUMN 127
 static uint8_t extension_closer_note(const Inline *extension) { return extension->data >> 1; }
@@ -1573,15 +1573,20 @@ static void consume_line_end(Scanner *s, TSLexer *lexer) {
   }
 }
 
-// Reads on from behind a `]`, at most `CLOSER_TEXT` characters of its line.
-static uint8_t closer_text_note(Scanner *s, TSLexer *lexer, uint32_t *read) {
+// Reads on from behind a `]`, at most `CLOSER_TEXT` characters of its line. A
+// gap between included ranges may hide a line end, so behind one no column tells
+// how far back the `]` stands.
+static uint8_t closer_text_note(Scanner *s, TSLexer *lexer) {
   uint32_t hash = 2166136261u;
-  for (*read = 0; *read < CLOSER_TEXT; ++*read) {
-    if (lexer->eof(lexer) || lexer->lookahead == '\n') return (uint8_t)*read;
+  for (uint32_t read = 0;; ++read) {
+    if (lexer->eof(lexer)) return (uint8_t)read;
+    if (lexer->is_at_included_range_start(lexer)) return CLOSER_BY_COLUMN;
+    if (lexer->lookahead == '\n') return (uint8_t)read;
+    if (read == CLOSER_TEXT) break;
     hash = (hash ^ (uint32_t)lexer->lookahead) * 16777619u;
     advance(s, lexer);
   }
-  return (uint8_t)(CLOSER_TEXT + (hash ^ hash >> 16) % (CLOSER_BY_COLUMN - CLOSER_TEXT));
+  return (uint8_t)(CLOSER_TEXT + 1 + (hash ^ hash >> 16) % (CLOSER_BY_COLUMN - CLOSER_TEXT - 1));
 }
 
 static uint8_t consume_chars(Scanner *s, TSLexer *lexer, char c) {
@@ -3935,11 +3940,10 @@ static BracketProbe bracket_probe_new(Scanner *s, TSLexer *host) {
 
 // `Inline::data` of an extension whose closer the probe holds at `closer`.
 static uint8_t extension_closer_data(Scanner *s, BracketProbe *probe, uint32_t closer) {
-  uint32_t read;
   probe->extension_cut = probe->cell_tail = false;
   bracket_probe_rewind(probe, closer);
   advance(s, &probe->lexer);
-  return (uint8_t)(closer_text_note(s, &probe->lexer, &read) << 1);
+  return (uint8_t)(closer_text_note(s, &probe->lexer) << 1);
 }
 
 // The probe moves the host lexer past the info string, so a caller that needs
@@ -14907,12 +14911,11 @@ static bool extension_closes_here(Scanner *s, TSLexer *lexer) {
 // The same for the `]` the host has just passed. Reads on behind it.
 static bool passed_extension_close(Scanner *s, TSLexer *lexer, const Inline *extension) {
   if (extension_close_newlines(extension) != s->host_newlines) return false;
-  uint32_t read;
-  uint8_t note = closer_text_note(s, lexer, &read);
+  uint8_t note = closer_text_note(s, lexer);
   if (note != extension_closer_note(extension)) return false;
   // One place only stands that far before the line end.
-  if (note < CLOSER_TEXT) return true;
-  return host_column(s, lexer) - read - 1 == extension_close_column(extension);
+  if (note <= CLOSER_TEXT) return true;
+  return host_column(s, lexer) - CLOSER_TEXT - 1 == extension_close_column(extension);
 }
 
 // `extension_closes_here` for a caller that is done reading: it may read on
