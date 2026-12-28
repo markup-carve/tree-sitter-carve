@@ -909,6 +909,8 @@ typedef struct {
   bool probe_scope_stop;
   // No mark of the probed kind in a long text the probe read can close.
   bool probe_unclosable;
+  // The text the probe read holds a `%%`.
+  bool probe_line_comment;
   // Where the first mark between two word characters stands, 0 for none, and
   // whether every opener before it meets it so.
   uint32_t probe_word_mark_at;
@@ -17460,11 +17462,8 @@ static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, ch
 static bool closer_last_on_line(Scanner *s, TSLexer *lexer, char bare) {
   if (lexer->lookahead != ' ' && lexer->lookahead != '\t' && !at_line_end(lexer) &&
       !lexer->eof(lexer)) return false;
-  bool in_row = find_block(s, TABLE_ROW) != NULL;
   while (!lexer->eof(lexer) && !at_line_end(lexer)) {
     int32_t c = lexer->lookahead;
-    // The note ends with the cell.
-    if (in_row && c == '|') return true;
     if (c == (int32_t)(unsigned char)bare || c == '`' || c == '[' || c == '<' ||
         c == '{' || c == '\\' || c == '%' || c == '|') return false;
     advance(s, lexer);
@@ -17492,6 +17491,7 @@ static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char b
   if (last_on_line)
     *last_on_line = closer && !s->probe_skipped_opaque && !s->probe_crossed_line &&
                     closer_last_on_line(s, &probe.lexer, bare);
+  s->probe_line_comment = probe_comment_between(&probe, 0, probe.characters.size);
   s->probe_unclosable = !closer && s->probe_reached_end && probe.characters.size > LONG_MARK_PROBE &&
                         no_mark_closes(&probe, bare);
   if (s->probe_word_mark_at) {
@@ -17556,10 +17556,14 @@ static bool bare_closer_ahead(Scanner *s, TSLexer *lexer, char bare, bool *combi
   bool note = closer ? last_on_line
                      : (s->probe_reached_end && !s->probe_opaque_holds_bare) || s->probe_word_mark || bounded;
   // A cell that goes on in a continuation row is read in pieces.
+  // A line comment hides the marks behind it from this probe only where the
+  // cell reads it as one.
   bool pieces = in_row && s->probe_crossed_line;
-  if (pieces || (in_row && (s->probe_reach <= LONG_MARK_PROBE ||
+  if (pieces || (in_row && (s->probe_reach <= LONG_MARK_PROBE || s->probe_line_comment ||
                             (!closer && s->probe_word_mark && !s->probe_plain_word_mark)))) note = false;
-  if (s->probe_unclosable && !pieces) s->unclosable_kinds |= bit;
+  // A parse version that takes an extension's closer as text reads on past the
+  // text its probe saw.
+  if (s->probe_unclosable && !pieces && !find_inline(s, EXTENSION)) s->unclosable_kinds |= bit;
   // A short probe costs less than the answer of another scope that its note would replace.
   if (s->probe_reach <= SHORT_CLOSER_PROBE && s->no_closer_scope != scope &&
       (s->no_closer_kinds & ~NO_BRACED_COMMENT_CLOSER)) note = false;
