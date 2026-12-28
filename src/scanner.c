@@ -16907,6 +16907,8 @@ static bool extension_payload_close(Scanner *s, TSLexer *host, uint32_t *remaini
   uint32_t start_newlines = s->host_newlines;
   BracketProbe probe = bracket_probe_new(s, host);
   TSLexer *lexer = &probe.lexer;
+  // The probe starts behind this extension's own `[`, which its `]` pairs with.
+  probe.characters.contents[0].line_depth = 1;
   bool closed = false;
   char enclosing_marker = 0;
   for (int i = s->open_inline->size - 1; i >= 0; --i) {
@@ -18246,6 +18248,8 @@ static bool update_square_bracket_lookahead_states(Scanner *s, TSLexer *lexer,
 // later parse from reusing the token after a writer that moved.
 #define NOTE_NEXT_TOKEN(c) (0xFF000000u | (uint32_t)s->parse_generation << 8 | (uint8_t)(c))
 #define IS_NOTE_NEXT_TOKEN(col) ((col) >= 0xFF000000u)
+// The column of a note that no later token reads. No real column equals it.
+#define NOTE_SPENT (UINT32_MAX >> 1)
 
 static bool marker_of_open_inline(Scanner *s, int32_t c);
 
@@ -19463,6 +19467,13 @@ static bool behind_opener_char(TokenType token) {
   }
 }
 
+// The same for a token whose state must not say `mid_line`, which could merge
+// two parse versions the grammar keeps apart: it leaves `past_opener` instead.
+static bool behind_opener_apart(TokenType token) {
+  return token == EXTENSION_CONTENT_BEGIN || token == EXTENSION_LITERAL_CHECK ||
+         token == SPAN_ATTRIBUTE_MARK_BEGIN;
+}
+
 static bool zero_width_mark_pending(const bool *valid_symbols) {
   static const TokenType marks[] = {
       NON_WHITESPACE_CHECK,      HIGHLIGHTED_OPEN_CHECK,
@@ -19624,7 +19635,7 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
       return 1;
     }
   } else if (is_bare_delim_kind(lexer->lookahead, &kind)) {
-    if (s->after_closer_char != 0 && !HAS_NO_COMBINED_CLOSER(s) &&
+    if (s->after_closer_char != 0 && !HAS_NO_COMBINED_CLOSER(s) && s->after_closer_col != NOTE_SPENT &&
         (IS_NOTE_NEXT_TOKEN(s->after_closer_col)
              ? s->note_here
              : s->after_closer_col == line_column(s, lexer))) {
@@ -20179,7 +20190,11 @@ static bool scan_right_behind(Scanner *s, TSLexer *lexer, const bool *valid_symb
     return true;
   }
   if (width || !valid_symbols[AFTER_BARE_CLOSER]) return true;
-  uint32_t column = scan_start_column(s, lexer);
+  // The literal run reader turns such a character down for the span it may
+  // close, with the note or without it, so the note has done its work.
+  int32_t next = (int32_t)(closer_col & 0xff);
+  bool spent = (closer_char == AFTER_COMBINED_CLOSER || closer_char == '/') && next != '/' && next != '_';
+  uint32_t column = spent ? NOTE_SPENT : scan_start_column(s, lexer);
   tree_sitter_carve_external_scanner_deserialize(s, s->entry_state, s->entry_length);
   s->after_closer_col = column;
   lexer->result_symbol = AFTER_BARE_CLOSER;
@@ -20447,6 +20462,9 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
       s->past_opener = false;
     } else if (s->behind_internal_opener) {
       if (!s->mid_line) s->past_opener = true;
+    } else if (behind_opener_apart((TokenType)lexer->result_symbol)) {
+      s->mid_line = false;
+      s->past_opener = true;
     } else if (!keeps_inline_notes(lexer->result_symbol)) {
       s->mid_line = false;
       s->past_opener = false;
