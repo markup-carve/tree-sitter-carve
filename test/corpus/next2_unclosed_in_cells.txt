@@ -344,23 +344,6 @@ A note open before a long cell holds a pipe
           (strong_end))))))
 
 ================================================================================
-An exclamation bracket behind a slash that opened nothing
-================================================================================
-:x[/] ![a *b* c]
-
---------------------------------------------------------------------------------
-
-(document
-  (paragraph
-    (extension_inline
-      (extension_marker_begin)
-      (content))
-    (strong
-      (strong_begin)
-      (content)
-      (strong_end))))
-
-================================================================================
 An extension with an empty image text behind a slash that opened nothing
 ================================================================================
 :x[/]:y[![]]

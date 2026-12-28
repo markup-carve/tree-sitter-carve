@@ -18349,10 +18349,15 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       (IS_NOTE_NEXT_TOKEN(s->after_closer_col)
            ? s->note_here
            : s->after_closer_col == line_column(s, lexer));
-  // A mark that opened nothing leaves the bit to the bracket behind it.
-  bool bare = (s->state & STATE_BARE_SPAN_OPENER) != 0 && inline_type != SQUARE_BRACKET_SPAN &&
-              inline_type != PARENS_SPAN && inline_type != CURLY_BRACKET_SPAN;
+  bool bare = (s->state & STATE_BARE_SPAN_OPENER) != 0;
   s->state &= ~STATE_BARE_SPAN_OPENER;
+  // A mark that opened nothing leaves the bit to the bracket behind it, whose
+  // token may then swallow its own `]`.
+  if (bare && (inline_type == SQUARE_BRACKET_SPAN || inline_type == PARENS_SPAN || inline_type == CURLY_BRACKET_SPAN))
+    for (uint32_t i = 0; i < s->open_inline->size; ++i) {
+      Inline *e = *array_get(s->open_inline, i);
+      if (e->type == EXTENSION) e->flags &= (uint8_t)~INLINE_PAIRED_PAYLOAD;
+    }
   if (!valid_symbols[IN_FALLBACK] &&
       carve_is_grapheme_extender(lexer->lookahead)) return false;
   if (bare && inline_type != BOLD_ITALIC && !valid_symbols[IN_FALLBACK] &&
