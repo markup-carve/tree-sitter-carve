@@ -1,0 +1,165 @@
+================================================================================
+A link before an unclosed destination behind a star
+================================================================================
+*x [b](c) [a](d
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_link
+      (link_text)
+      (inline_link_destination))))
+
+================================================================================
+A link before an unclosed destination in an unclosed image
+================================================================================
+![q [b](c) [a](d
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_link
+      (link_text)
+      (inline_link_destination))))
+
+================================================================================
+A link before a long unclosed destination
+================================================================================
+*x [b](c) [a](yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_link
+      (link_text)
+      (inline_link_destination))))
+
+================================================================================
+A short destination inside a long unclosed one
+================================================================================
+[a](yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy[b](c)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_link
+      (link_text)
+      (inline_link_destination))))
+
+================================================================================
+Nested parentheses inside a long unclosed destination
+================================================================================
+[a](yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy[b](c(d)e)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_link
+      (link_text)
+      (inline_link_destination))))
+
+================================================================================
+A link on the line a wrapped footnote label ends on
+================================================================================
+[a](_[^
+![b](c)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end))))
+
+================================================================================
+The same behind a long destination
+================================================================================
+[a](yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy[^q
+r][b](c)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end))
+    (inline_link
+      (link_text)
+      (inline_link_destination))))
+
+================================================================================
+An image that closes at the last bracket behind unclosed ones
+================================================================================
+*![a ![b ![c](d)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_image
+      (image_description)
+      (inline_link_destination))))
+
+================================================================================
+A closer on a comment line behind an unclosed destination
+================================================================================
+*a [b]([
+%% x*
+c](z)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_link
+      (link_text
+        (comment_line))
+      (inline_link_destination))))
+
+================================================================================
+A bracket on the line behind a heading that ends in an open destination
+================================================================================
+# b[a](
+](z)
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (heading
+      (marker)
+      (content))
+    (section_content
+      (paragraph))))
+
+================================================================================
+An open destination before an autolink opener in an outer bracket
+================================================================================
+[[](
+<p:]()
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))
+
+================================================================================
+Two open destinations before a line that holds a third
+================================================================================
+[[]([](u
+[^[](
+]()
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))
