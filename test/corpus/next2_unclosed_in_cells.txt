@@ -1,0 +1,382 @@
+================================================================================
+Unclosed stars fill a long table cell
+================================================================================
+| *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x  |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell))))
+
+================================================================================
+Unclosed image destinations fill a long extension
+================================================================================
+:x[*![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](![a](]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
+
+================================================================================
+A mark closes behind an inline note that is text in a long cell
+================================================================================
+| a | *x ^[1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](xy] |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell
+        (inline_note
+          (content
+            (strong
+              (strong_begin)
+              (content)
+              (strong_end))))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+A mark closes behind code in a long cell
+================================================================================
+| :x[*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*a[^$`a`*:k[a]	[^a]:k[a]![* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (extension_inline
+          (extension_marker_begin)
+          (content
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (math
+              (math_marker)
+              (math_marker_begin)
+              (content)
+              (math_marker_end))
+            (strong
+              (strong_begin)
+              (content
+                (math
+                  (math_marker)
+                  (math_marker_begin)
+                  (content)
+                  (math_marker_end)))
+              (strong_end))))
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end))
+        (extension_inline
+          (extension_marker_begin)
+          (content))))))
+
+================================================================================
+A strong span closes behind a comment mark in a long cell
+================================================================================
+| *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x *x  %% a *x z* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+Two open destinations before a line whose third ends at a space
+================================================================================
+[[]([](u
+[^[]( ]()
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))
+
+================================================================================
+A span in an extension takes the closer of a note open around it
+================================================================================
+:x[[ ^[*^[*]]*]]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_note
+          (content
+            (strong
+              (strong_begin)
+              (content
+                (inline_note
+                  (content)))
+              (strong_end))))))))
+
+================================================================================
+A long cell goes on behind a pipe in an inline note
+================================================================================
+| *a aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ^[a|b] *x* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (inline_note
+          (content))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+A long cell goes on behind a pipe in an attribute value
+================================================================================
+| *a b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b c{a="|"} *x* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+A long cell goes on behind a pipe in a link title
+================================================================================
+| *a b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b [c](/u "a|b") *x* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (strong
+          (strong_begin)
+          (content
+            (inline_link
+              (link_text)
+              (inline_link_destination
+                (link_title))))
+          (strong_end))))))
+
+================================================================================
+A label holds the pipe behind a long cell
+================================================================================
+| *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a *a [t][a|b] *x* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (full_reference_link
+          (link_text)
+          (link_label))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+A note open before a long cell holds a pipe
+================================================================================
+| ^[AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA *a|b] *x* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (inline_note
+          (content))
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+A link behind a mark that opened nothing in a cell
+================================================================================
+| :x[/[]^a[[^[a](:y[ ]](u)]|a] |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (extension_inline
+          (extension_marker_begin)
+          (content))
+        (inline_link
+          (link_text
+            (extension_inline
+              (extension_marker_begin)
+              (content)))
+          (inline_link_destination)))
+      (table_cell))))
+
+================================================================================
+An extension with an empty image text behind a slash that opened nothing
+================================================================================
+:x[/]:y[![]]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
