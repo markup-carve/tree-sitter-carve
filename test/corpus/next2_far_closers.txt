@@ -273,6 +273,7 @@ An extension closes behind a label over two lines
 :x[[k][a
 b]]
 *c*]
+d
 
 --------------------------------------------------------------------------------
 
