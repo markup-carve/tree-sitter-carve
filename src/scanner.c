@@ -16777,6 +16777,10 @@ static bool extension_line_ends_block(Scanner *s, BracketProbe *probe, uint16_t 
 // A note on a shorter text would only keep equal parse versions apart.
 #define LONG_MARK_PROBE 128
 
+// In `unclosable_kinds`: a long probe in this row left no note, and neither
+// would the next, so a literal mark does not ask again.
+#define NO_ROW_NOTES (1u << 15)
+
 // The `|` behind the probed text ends the cell: nothing in the text, and
 // nothing open around it, can hold a `|` of its own.
 static bool cell_ends_at_pipe(Scanner *s, const BracketProbe *probe) {
@@ -18530,7 +18534,7 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
          inline_type == STRIKETHROUGH || inline_type == HIGHLIGHTED)) {
       mark_end(s, lexer);
       bare_closer_skips_brackets(s, lexer, inline_marker(inline_type), NULL);
-    } else if (bare && inline_type != BOLD_ITALIC &&
+    } else if (bare && inline_type != BOLD_ITALIC && !(s->unclosable_kinds & NO_ROW_NOTES) &&
                !find_inline_in_scope(s, inline_type)) {
       // The real-span branch declines here without a token, which drops its
       // no-closer note; this token keeps it, so later openers skip the probe.
@@ -18539,6 +18543,7 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       uint16_t unclosable = s->unclosable_kinds;
       mark_end(s, lexer);
       s->probe_end_judged = false;
+      s->probe_reach = 0;
       bare_closer_ahead(s, lexer, inline_marker(inline_type), NULL);
       if (s->probe_end_judged) {
         s->no_closer_kinds = kinds;
@@ -18549,6 +18554,9 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
         // In a row the brace itself asks: its token is then text of its own.
         s->no_closer_kinds &= (uint16_t)~NO_BRACED_COMMENT_CLOSER;
       }
+      if (s->probe_reach > LONG_MARK_PROBE && find_block(s, TABLE_ROW) && s->no_closer_kinds == kinds &&
+          s->closer_ahead_kinds == ahead && s->unclosable_kinds == unclosable)
+        s->unclosable_kinds |= NO_ROW_NOTES;
     }
     // We need to output the token common to both the fallback symbol and
     // the span so the resolver will detect the collision.
@@ -20353,7 +20361,10 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
       // of the probe's scope (`closer_probe_scope`, `bracket_note_scope`).
       bool note_token = lexer->result_symbol == INLINE_NOTE_MARK_BEGIN ||
                         lexer->result_symbol == INLINE_NOTE_BEGIN || lexer->result_symbol == INLINE_NOTE_END;
-      if (!note_token) s->no_closer_kinds = s->unclosable_kinds = 0;
+      if (!note_token) {
+        s->no_closer_kinds = 0;
+        s->unclosable_kinds &= NO_ROW_NOTES;
+      }
       s->closer_ahead_kinds = 0;
       s->link_tail_open_line = s->link_tail_open_first = false;
       if (!note_token && !comment_token_on_one_line(s, emitted)) {
@@ -20381,6 +20392,7 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
     if (crossed || lexer->result_symbol == NEWLINE_INLINE) {
       s->link_tail_note = s->link_tail_open_line = s->link_tail_open_first = false;
       s->cut_tail_note = 0;
+      s->unclosable_kinds &= (uint16_t)~NO_ROW_NOTES;
       if (find_inline(s, EXTENSION)) s->unclosable_kinds = 0;
       s->closer_ahead_kinds = 0;
       // A span probe reads on to the paragraph end, so a later line reads a
