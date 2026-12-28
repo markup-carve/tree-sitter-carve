@@ -1,0 +1,288 @@
+================================================================================
+Closing bracket of an extension behind unclosed destinations
+================================================================================
+
+:x[[a]([a]([a](]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
+
+================================================================================
+Closing bracket of an extension behind stars and destinations
+================================================================================
+
+:x[*a [b](*a [b](]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
+
+================================================================================
+Closing bracket of an extension behind refused notes
+================================================================================
+
+:x[^[a](^[a](]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_note
+          (content))
+        (inline_note
+          (content))))))
+
+================================================================================
+Closing bracket of an extension behind stars and images
+================================================================================
+
+:x[*a ![b](*a ![b](]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
+
+================================================================================
+A bracket with the closer's text behind it is not the closer
+================================================================================
+
+:x[[a]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx *b* c]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+Equal text behind every bracket of an extension
+================================================================================
+
+:x[[a]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx *b* [c]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx /d/ `e]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` f]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))
+        (emphasis
+          (emphasis_begin)
+          (content)
+          (emphasis_end))))))
+
+================================================================================
+A hard break right before the closing bracket
+================================================================================
+
+:x[a\] b\]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (backslash_escape)
+    (backslash_escape)))
+
+================================================================================
+An extension that closes on a later line
+================================================================================
+
+:x[*a [b] c
+d [e] f*] g] h
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+An extension in a cell behind brackets
+================================================================================
+
+| :x[[a] ^[b] ](u)] | c] |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (extension_inline
+          (extension_marker_begin)
+          (content
+            (inline_note
+              (content)))))
+      (table_cell))))
+
+================================================================================
+Nested extensions close at their own brackets
+================================================================================
+
+:x[a :y[[b](] c] d]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (extension_inline
+          (extension_marker_begin)
+          (content))))))
+
+================================================================================
+Word stars before one far closer
+================================================================================
+
+*a*b *a*b *a*b *a*b  x*
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))
+
+================================================================================
+Word stars before a far closer and a near one
+================================================================================
+
+*a*b *a*b *a*b *c d* *a*b *a*b *a*b  x*
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))
+
+================================================================================
+A far closer behind more than one long text
+================================================================================
+
+*a*b xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx *c*d xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  x*
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))
+
+================================================================================
+A word star behind a far closer opens again
+================================================================================
+
+*a*b xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx x* *c*d y* z
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))
+
+================================================================================
+A link behind a lone mark in brackets in an extension
+================================================================================
+
+:x[[/]][b](u)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      content: (content))
+    (inline_link
+      text: (link_text)
+      destination: (inline_link_destination))))
+
+================================================================================
+A footnote behind a lone mark in brackets in an extension
+================================================================================
+
+:x[[/]][^1] tail
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      content: (content))
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end))))
+
+================================================================================
+A link behind a mark and text in brackets in an extension
+================================================================================
+
+:x[[/ a] [*]][b](u)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      content: (content))
+    (inline_link
+      text: (link_text)
+      destination: (inline_link_destination))))
+
+================================================================================
+An extension closes behind a label over two lines
+================================================================================
+
+:x[[k][a
+b]]
+*c*]
+d
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      content: (content))
+    (strong
+      begin_marker: (strong_begin)
+      content: (content)
+      end_marker: (strong_end))))
