@@ -624,8 +624,9 @@ enum {
   // A strong span keeps a rejected combined opener literal until it closes.
   INLINE_SCOPED_COMBINED_LITERAL = 1 << 1,
   // EXTENSION only: no `>` stands ahead in the payload, or the payload is one
-  // line whose last `>` stands within `ANGLE_REACH` of the closer. An extension
-  // is always `INLINE_BRACED`, so the wire keeps these two bits instead.
+  // line whose last `>` stands within `ANGLE_REACH` of the closer, or of the line
+  // end where the closer may be hidden. An extension is always `INLINE_BRACED`,
+  // so the wire keeps these two bits instead.
   INLINE_NO_ANGLE_CLOSE = 1 << 1,
   INLINE_LATE_ANGLE_CLOSE = 1 << 2,
   // Both: the payload may hide its closer, so no read may leave a note.
@@ -17763,9 +17764,9 @@ static bool closer_ends_enclosing(Scanner *s, BracketProbe *probe, char bare) {
 }
 
 // After a found closer: true when it cannot open (whitespace follows, or the end
-// of the span around it) and the rest of its line holds no `bare`
-// and nothing the closer probe would treat as opaque, so no opener of the kind
-// at or after it exists on the line.
+// of the span around it) and the rest of its line holds no `bare` and nothing the
+// closer probe would treat as opaque, so no opener of the kind at or after it
+// exists on the line.
 static bool closer_last_on_line(Scanner *s, BracketProbe *probe, char bare) {
   TSLexer *lexer = &probe->lexer;
   bool is_long = probe->characters.size > LONG_PAIRED_PROBE;
@@ -17812,20 +17813,19 @@ static bool opens_opaque(int32_t c) {
   }
 }
 
-// A closer probe skipped only code spans and bracket pairs with their tails,
-// none across another, in this text: an opener behind the first one, a pair's own scope aside,
-// reads on to the same closer.
+// A closer probe skipped only code spans and flat bracket pairs with their tails
+// in this text: an opener behind the first one, a pair's own scope aside, reads
+// on to the same closer.
 static bool probe_skips_plainly(const BracketProbe *probe, char bare) {
   bool in_pair = false;
   // The probe stands behind the closer.
   for (uint32_t i = 0; i < probe->position; ++i) {
     int32_t c = probe->characters.contents[i].character;
-    bool in_word = i && i + 1 < probe->characters.size &&
-                   carve_is_word(probe->characters.contents[i - 1].character) &&
-                   carve_is_word(probe->characters.contents[i + 1].character);
     if (opens_opaque(c) || (in_pair && (c == bare || c == '`'))) return false;
     // A mark inside a word stops a later opener's read.
-    if (c == bare && (bare == '*' || bare == '/') && in_word) return false;
+    if (c == bare && (bare == '*' || bare == '/') && i && i + 1 < probe->characters.size &&
+        carve_is_word(probe->characters.contents[i - 1].character) &&
+        carve_is_word(probe->characters.contents[i + 1].character)) return false;
     // `noted_closer_outside` counts on flat pairs.
     if ((c == '[' && in_pair) || (c == ']' && !in_pair)) return false;
     in_pair = c == '[' || (in_pair && c != ']');
@@ -19092,8 +19092,10 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
     if (inline_type == PARENS_SPAN && !s->host_advances && !(s->state & STATE_MULTILINE_IDENTIFIER)) {
       bool cut = find_block(s, TABLE_ROW) || find_inline(s, EXTENSION);
       bool noted = cut ? s->cut_tail_note && !s->cut_tail_lent : s->link_tail_note && !s->link_tail_lent;
-      mark_end(s, lexer);
-      if (!noted) lend_tail_note(s, lexer);
+      if (!noted) {
+        mark_end(s, lexer);
+        lend_tail_note(s, lexer);
+      }
     }
     // We need to output the token common to both the fallback symbol and
     // the span so the resolver will detect the collision.
@@ -20862,8 +20864,7 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
     if (newlines) for (uint32_t i = 0; i < s->open_inline->size; ++i) {
       Inline *e = *array_get(s->open_inline, i);
       // The answer held for the line it was read on.
-      if (e->type == EXTENSION && (e->flags & INLINE_ANGLE_UNKNOWN) == INLINE_NO_ANGLE_CLOSE)
-        e->flags |= INLINE_ANGLE_UNKNOWN;
+      if (e->type == EXTENSION && (e->flags & INLINE_ANGLE_UNKNOWN)) e->flags |= INLINE_ANGLE_UNKNOWN;
       if (e->type != EXTENSION || !e->literal_closes) continue;
       uint32_t ahead = extension_close_newlines(e);
       // The closer's line is behind.
@@ -20931,10 +20932,11 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
       s->closer_ahead_kinds = 0;
       s->link_tail_open_line = s->link_tail_open_first = false;
       if (!note_token && !comment_token_on_one_line(s, emitted)) {
-        // An extension's tokens end no line, and the notes describe its text. Nor
-        // does the mark behind an attribute's `{`, which opens inside that text.
-        // Not in a cell's extension: parse versions there rely on the difference.
-        bool attribute = emitted == SPAN_ATTRIBUTE_MARK_BEGIN && !(find_block(s, TABLE_ROW) && find_inline(s, EXTENSION));
+        // An extension's tokens end no line, and the notes describe its text. The
+        // same holds for a span attribute's mark, but in a cell's extension parse
+        // versions rely on the difference.
+        bool attribute = emitted == SPAN_ATTRIBUTE_MARK_BEGIN &&
+                         !(find_block(s, TABLE_ROW) && find_inline(s, EXTENSION));
         bool extension = emitted == EXTENSION_CONTENT_BEGIN || emitted == EXTENSION_LITERAL_CHECK ||
                          emitted == EXTENSION_END || attribute;
         s->link_tail_lent = s->cut_tail_lent = true;
