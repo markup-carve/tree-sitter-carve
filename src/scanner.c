@@ -890,6 +890,8 @@ typedef struct {
   // Transient: the character behind the host lexer (-1 unknown), the same at
   // the last host `mark_end`, and whether a probe reached a paragraph end.
   int32_t host_previous;
+  // Transient: the character behind the scan's first one, zero while unread.
+  int32_t host_second;
   int32_t host_previous_at_mark;
   bool host_marked;
   bool host_crossed_line;
@@ -1434,6 +1436,7 @@ static void advance(Scanner *s, TSLexer *lexer) {
     s->row_cell_start_col = s->row_capture_col + 1;
   }
   lexer->advance(lexer, false);
+  if (lexer->advance != bracket_probe_advance && s->host_advances == 1) s->host_second = lexer->lookahead;
   if (lexer->advance != bracket_probe_advance && lexer->is_at_included_range_start(lexer)) {
     s->host_jumped = true;
     s->host_columns_lost = true;
@@ -3866,6 +3869,8 @@ static void bracket_probe_advance(TSLexer *lexer, bool skip) {
     }
     probe->scanner->marker_probe = false;
     probe->host->advance(probe->host, skip);
+    if (probe->host->advance != bracket_probe_advance && probe->scanner->host_advances == 1)
+      probe->scanner->host_second = probe->host->lookahead;
     if (probe->host->advance != bracket_probe_advance &&
         probe->host->is_at_included_range_start(probe->host)) {
       probe->scanner->host_jumped = true;
@@ -16924,6 +16929,10 @@ static bool extension_line_ends_block(Scanner *s, BracketProbe *probe, uint16_t 
 
 // A note on a shorter text would only keep equal parse versions apart.
 #define LONG_MARK_PROBE 128
+// Text with bracket pairs is read by several parse versions, and a note only some
+// of them hold keeps them from merging: such a note has to save a long read.
+#define LONG_PAIRED_PROBE 1024
+#define LONG_PAIRED_TAIL 512
 
 // In `unclosable_kinds`: a probe in this row left no note, so a literal mark
 // does not ask again. In a row of short cells each probe would cost the next
@@ -17750,7 +17759,7 @@ static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char b
   bool closer = probe_bare_closer_skips_brackets(s, &probe, bare, combined_literal);
   if (last_on_line)
     *last_on_line = closer && !s->probe_crossed_line &&
-                    (!s->probe_skipped_opaque || (probe.characters.size > LONG_MARK_PROBE && probe_skips_plainly(&probe, bare))) &&
+                    (!s->probe_skipped_opaque || (probe.characters.size > LONG_PAIRED_PROBE && probe_skips_plainly(&probe, bare))) &&
                     closer_last_on_line(s, &probe.lexer, bare);
   bool read_all = true;
   if (!closer && s->probe_reached_end && probe.extension_cut) {
@@ -17777,7 +17786,7 @@ static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char b
   }
   // What a read without the note would have reached, as far as anyone asks.
   if (probe.tail_short) bracket_probe_rewind(&probe, probe.characters.size - 1);
-  while (probe.tail_short && probe.characters.size <= LONG_MARK_PROBE && !probe.lexer.eof(&probe.lexer) &&
+  while (probe.tail_short && probe.characters.size <= LONG_PAIRED_PROBE && !probe.lexer.eof(&probe.lexer) &&
          !at_line_end(&probe.lexer)) advance(s, &probe.lexer);
   s->probe_reach = probe.characters.size;
   array_delete(&probe.characters);
@@ -18002,16 +18011,16 @@ static bool last_link_tail(Scanner *s, BracketProbe *reader) {
 static bool link_tail_is_short(Scanner *s, BracketProbe *reader, uint32_t start) {
   uint32_t at = reader->position;
   TSLexer *lexer = &reader->lexer;
-  while (reader->position < start + SHORT_LINK_TAIL && !lexer->eof(lexer) && !at_line_end(lexer) &&
+  while (reader->position < start + LONG_PAIRED_TAIL && !lexer->eof(lexer) && !at_line_end(lexer) &&
          !is_destination_space(lexer->lookahead)) advance(s, lexer);
-  bool is_short = reader->position < start + SHORT_LINK_TAIL;
+  bool is_short = reader->position < start + LONG_PAIRED_TAIL;
   bracket_probe_rewind(reader, at);
   return is_short;
 }
 
 // The next destination is short, or close to it.
 static bool line_ends_soon(Scanner *s, TSLexer *lexer) {
-  for (unsigned i = 0; i < 2 * SHORT_LINK_TAIL; ++i) {
+  for (unsigned i = 0; i < 2 * LONG_PAIRED_TAIL; ++i) {
     if (lexer->eof(lexer) || at_line_end(lexer)) return true;
     advance(s, lexer);
   }
@@ -18132,11 +18141,11 @@ static bool probe_scan_inline_link_tail(Scanner *s, TSLexer *lexer, char bare, b
     }
     // The note answers for every destination from the token on, so this one has
     // to be the first: an earlier one may still close.
-    if (reader && !covered && read <= SHORT_LINK_TAIL) drop_lent_tails(s);
+    if (reader && !covered && read <= LONG_PAIRED_TAIL) drop_lent_tails(s);
     bool noted = cut ? cut_tail_holds(s, cut) && !s->cut_tail_lent : s->link_tail_note && !s->link_tail_lent;
     if (read > SHORT_LINK_TAIL && widest < UINT32_C(1) << 26 && on_line && !covered && !noted && first_link_tail(reader, start) &&
         (!at_space || last_link_tail(s, reader)) &&
-        (!(cut & LINK_TAIL_IN_CELL) || cell_ends_at_pipe(s, reader, true))) {
+        (!(cut & LINK_TAIL_IN_CELL) || cell_ends_at_pipe(s, reader, read > LONG_PAIRED_TAIL))) {
       if (cut) {
         s->cut_tail_note = cut;
         s->cut_tail_lent = false;
@@ -18263,6 +18272,7 @@ static void lend_tail_note(Scanner *s, BracketProbe *probe) {
       break;
     }
     bracket_probe_rewind(probe, tail);
+    if (link_tail_is_short(s, probe, tail)) break;
     scan_inline_link_tail(s, &probe->lexer, 0, NULL, NULL);
     if (cut ? cut_tail_holds(s, cut) : s->link_tail_note)
       *(cut ? &s->cut_tail_lent : &s->link_tail_lent) = true;
@@ -19710,8 +19720,7 @@ static bool behind_opener_char(TokenType token) {
 // The same for a token whose state must not say `mid_line`, which could merge
 // two parse versions the grammar keeps apart: it leaves `past_opener` instead.
 static bool behind_opener_apart(TokenType token) {
-  return token == EXTENSION_CONTENT_BEGIN || token == EXTENSION_LITERAL_CHECK ||
-         token == SPAN_ATTRIBUTE_MARK_BEGIN;
+  return token == EXTENSION_CONTENT_BEGIN || token == SPAN_ATTRIBUTE_MARK_BEGIN;
 }
 
 static bool zero_width_mark_pending(const bool *valid_symbols) {
@@ -20430,10 +20439,14 @@ static bool scan_right_behind(Scanner *s, TSLexer *lexer, const bool *valid_symb
     return true;
   }
   if (width || !valid_symbols[AFTER_BARE_CLOSER]) return true;
-  // The literal run reader turns such a character down for the span it may
-  // close, with the note or without it, so the note has done its work.
+  // Behind these marks a letter, digit or space is no mark, and a `*` before a
+  // letter goes to the span reader with the note or without it: the note has
+  // done its work.
   int32_t next = (int32_t)(closer_col & 0xff);
-  bool spent = (closer_char == AFTER_COMBINED_CLOSER || closer_char == '/') && next != '/' && next != '_';
+  bool spent = closer_char == AFTER_COMBINED_CLOSER || closer_char == '/';
+  bool star = next == '*';
+  if (star) next = s->host_second;
+  spent = spent && (carve_is_alnum_ascii(next) || (next == ' ' && !star));
   uint32_t column = spent ? NOTE_SPENT : scan_start_column(s, lexer);
   tree_sitter_carve_external_scanner_deserialize(s, s->entry_state, s->entry_length);
   s->after_closer_col = column;
@@ -20489,6 +20502,7 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
   s->host_newlines = 0;
   s->host_newlines_at_mark = 0;
   s->host_advances = 0;
+  s->host_second = 0;
   s->host_line_chars = 0;
   s->column_read_known = false;
   s->host_columns_lost = false;
@@ -23312,6 +23326,7 @@ static void init_scalars(Scanner *s) {
   s->past_opener = false;
   s->comment_one_line = false;
   s->host_advances = 0;
+  s->host_second = 0;
   s->deferred_column_pending = false;
   s->deferred_column_known = false;
   s->host_jumped = false;
