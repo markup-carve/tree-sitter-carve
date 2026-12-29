@@ -17780,7 +17780,8 @@ static bool opens_opaque(int32_t c) {
 // reads on to the same closer.
 static bool probe_skips_plainly(const BracketProbe *probe, char bare) {
   bool ticks = false, brackets = false, in_pair = false;
-  for (uint32_t i = 0; i < probe->characters.size; ++i) {
+  // The probe stands behind the closer.
+  for (uint32_t i = 0; i < probe->position; ++i) {
     int32_t c = probe->characters.contents[i].character;
     bool in_word = i && i + 1 < probe->characters.size &&
                    carve_is_word(probe->characters.contents[i - 1].character) &&
@@ -17887,12 +17888,14 @@ static uint16_t closer_probe_scope(Scanner *s) {
   return closer_probe_scope_of(s, s->open_inline->size);
 }
 
-// The kept closer notes were left outside the innermost open brackets.
-static bool closer_noted_around_brackets(Scanner *s) {
+// The kept closer notes were left outside the innermost open brackets. A bare
+// span of the noted kind between them ends at the noted closer too.
+static bool closer_noted_around_brackets(Scanner *s, char bare) {
   uint32_t open = s->open_inline->size;
   for (int depth = 0; depth < 4 && open; ++depth) {
     const Inline *e = *array_get(s->open_inline, open - 1);
-    if (e->type != SQUARE_BRACKET_SPAN) return false;
+    bool same_kind = depth && !e->flags && inline_marker(e->type) == bare;
+    if (e->type != SQUARE_BRACKET_SPAN && !same_kind) return false;
     if (s->no_closer_scope == closer_probe_scope_of(s, --open)) return true;
   }
   return false;
@@ -17919,7 +17922,7 @@ static bool bare_closer_ahead(Scanner *s, TSLexer *lexer, char bare, bool *combi
     return true;
   bool last_on_line = false;
   s->probe_far_closer = (s->unclosable_kinds & FAR_CLOSER(bare)) && s->no_closer_scope == scope;
-  s->closer_noted_outside = !combined_literal && (s->closer_ahead_kinds & bit) && closer_noted_around_brackets(s);
+  s->closer_noted_outside = !combined_literal && (s->closer_ahead_kinds & bit) && closer_noted_around_brackets(s, bare);
   uint16_t unclosable = s->unclosable_kinds;
   s->unclosable_kinds &= (uint16_t)~FAR_CLOSER(bare);
   bool closer = bare_closer_skips_brackets_noting(
