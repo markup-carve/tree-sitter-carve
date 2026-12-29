@@ -3869,19 +3869,19 @@ static void bracket_probe_advance(TSLexer *lexer, bool skip) {
     }
     probe->scanner->marker_probe = false;
     probe->host->advance(probe->host, skip);
-    if (probe->host->advance != bracket_probe_advance && probe->scanner->host_advances == 1)
-      probe->scanner->host_second = probe->host->lookahead;
-    if (probe->host->advance != bracket_probe_advance &&
-        probe->host->is_at_included_range_start(probe->host)) {
-      probe->scanner->host_jumped = true;
-      resolve_deferred_column(probe->scanner, probe->host);
+    bool range_start = probe->host->is_at_included_range_start(probe->host);
+    if (probe->host->advance != bracket_probe_advance) {
+      if (probe->scanner->host_advances == 1) probe->scanner->host_second = probe->host->lookahead;
+      if (range_start) {
+        probe->scanner->host_jumped = true;
+        resolve_deferred_column(probe->scanner, probe->host);
+      }
     }
     if (probe->host->lookahead != '`' && probe->pending_ticks) {
       if (!probe->row_ticks) probe->row_ticks = probe->pending_ticks;
       else if (probe->row_ticks == probe->pending_ticks) probe->row_ticks = 0;
       probe->pending_ticks = 0;
     }
-    bool range_start = probe->host->is_at_included_range_start(probe->host);
     uint32_t column = previous == '\n' ? 0 : before->column + 1;
     bool absolute = previous == '\n' || before->column_absolute;
     if (range_start) { column = probe->host->get_column(probe->host); absolute = true; }
@@ -18319,10 +18319,12 @@ static bool link_label_ahead(Scanner *s, TSLexer *lexer);
 
 // Reads the destination behind a label only for its note. The parse version that
 // takes the label never asks about it, and would leave each later one to a read
-// of its own. The probe stands on the label's `]`. A lent note already there goes
-// where the destination ends within `keep` characters.
+// of its own. The probe stands on the label's `]`. A destination that ends within
+// `take` characters leaves no note, and one within `keep` drops a lent one.
+#define COLLAPSED_TAIL_TAKE 1024
 #define COLLAPSED_TAIL_KEEP 64
-static void lend_tail_note(Scanner *s, BracketProbe *probe, uint32_t keep) {
+static void lend_tail_note(Scanner *s, BracketProbe *probe, uint32_t take,
+                           uint32_t keep) {
   if (s->host_crossed_line) return;
   uint32_t base = s->col_base;
   bool open_line = s->link_tail_open_line, open_first = s->link_tail_open_first;
@@ -18341,7 +18343,7 @@ static void lend_tail_note(Scanner *s, BracketProbe *probe, uint32_t keep) {
       break;
     }
     bracket_probe_rewind(probe, tail);
-    if (link_tail_ends_within(s, probe, tail, LONG_PAIRED_TAIL)) break;
+    if (link_tail_ends_within(s, probe, tail, take)) break;
     scan_inline_link_tail(s, &probe->lexer, 0, NULL, NULL);
     if (cut ? cut_tail_holds(s, cut) : s->link_tail_note)
       *(cut ? &s->cut_tail_lent : &s->link_tail_lent) = true;
@@ -18357,7 +18359,7 @@ static bool parse_link_label_start(Scanner *s, TSLexer *lexer) {
   mark_end(s, lexer);
   BracketProbe probe = bracket_probe_new(s, lexer);
   bool label = probe_link_label(s, &probe);
-  if (label) lend_tail_note(s, &probe, LONG_PAIRED_TAIL);
+  if (label) lend_tail_note(s, &probe, LONG_PAIRED_TAIL, LONG_PAIRED_TAIL);
   array_delete(&probe.characters);
   lexer->result_symbol = LINK_LABEL_START;
   return label;
@@ -18408,7 +18410,7 @@ static bool probe_square_bracket_lookahead_states(Scanner *s, BracketProbe *prob
     if (collapsed) {
       // No token starts a collapsed label, so its destination is read here.
       advance(s, lexer);
-      lend_tail_note(s, probe, COLLAPSED_TAIL_KEEP);
+      lend_tail_note(s, probe, COLLAPSED_TAIL_TAKE, COLLAPSED_TAIL_KEEP);
       bracket_probe_rewind(probe, label);
       s->col_base = base;
     }
@@ -20832,7 +20834,8 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
       if (!note_token && !comment_token_on_one_line(s, emitted)) {
         // An extension's tokens end no line, and the notes describe its text. Nor
         // does the mark behind an attribute's `{`, which opens inside that text.
-        bool attribute = emitted == SPAN_ATTRIBUTE_MARK_BEGIN;
+        // Not in a cell's extension: parse versions there rely on the difference.
+        bool attribute = emitted == SPAN_ATTRIBUTE_MARK_BEGIN && !(find_block(s, TABLE_ROW) && find_inline(s, EXTENSION));
         bool extension = emitted == EXTENSION_CONTENT_BEGIN || emitted == EXTENSION_LITERAL_CHECK ||
                          emitted == EXTENSION_END || attribute;
         s->link_tail_lent = s->cut_tail_lent = true;
