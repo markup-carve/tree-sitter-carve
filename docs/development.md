@@ -62,6 +62,10 @@ of tokens.
   the line-start test its column read.
 - A pure alphanumeric word of 256 or more characters is one token.
 
+`npm run test:bracket-growth` holds a list of such shapes to linear growth. It
+counts the branches a parse takes, not its time, so a ratio is the same on
+every run and a failure is never a slow runner.
+
 Two costs remain:
 
 - A single line of plain words with no inline markup pays one column read per
