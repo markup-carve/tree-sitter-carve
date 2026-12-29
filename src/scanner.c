@@ -17873,8 +17873,10 @@ static bool no_mark_closes(const BracketProbe *probe, char bare) {
   for (uint32_t i = 0; i < size; ++i) {
     if (text[i].character != (int32_t)(unsigned char)bare) continue;
     if (i + 1 < size && carve_is_word(text[i + 1].character)) continue;
-    bool in_run = runs && ((i && text[i - 1].character == text[i].character) ||
-                           (i + 1 < size && text[i + 1].character == text[i].character));
+    // An escaped mark is text and lengthens no run.
+    bool in_run = runs && !text[i].escaped &&
+                  ((i && text[i - 1].character == text[i].character && !text[i - 1].escaped) ||
+                   (i + 1 < size && text[i + 1].character == text[i].character));
     if (!in_run) return false;
   }
   return true;
@@ -18378,7 +18380,8 @@ static bool probe_scan_inline_link_tail(Scanner *s, TSLexer *lexer, char bare, b
     if (reader && !covered && read <= LONG_PAIRED_TAIL) drop_lent_tails(s);
     bool noted = cut ? cut_tail_holds(s, cut) && !s->cut_tail_lent : s->link_tail_note && !s->link_tail_lent;
     if (read > SHORT_LINK_TAIL && widest < UINT32_C(1) << 26 && on_line && !covered && !noted && first_link_tail(reader, start)) {
-      uint32_t end = at_space ? reader->position : reader->characters.size;
+      // Only a probe has a cell to end; without one there is no `reader`.
+      uint32_t end = !reader ? 0 : at_space ? reader->position : reader->characters.size;
       // Of a short destination the note would only keep parse versions apart.
       bool plain = !at_space || (!title && last_link_tail(s, reader)), wide = !plain && read > LENT_TAIL_TAKE;
       bool holds = (plain || wide) &&
@@ -18504,6 +18507,7 @@ static bool link_label_ahead(Scanner *s, TSLexer *lexer);
 #define LENT_TAIL_NEAR 1024
 // What a `(` ahead takes off that distance: a run of them has no destination.
 #define LENT_TAIL_PAREN 512
+#define LEND_WAIT_MAX 256
 
 // Looks for that next destination. A `]` without a `[` opens none, nor does a note's.
 typedef struct {
@@ -18548,6 +18552,8 @@ static LentTail read_lent_tail(Scanner *s, TSLexer *lexer, bool lent, uint32_t *
   bool closes = false, ends = false;
   // The backticks of the run at hand, and of the one that opened a code span.
   uint32_t ticks = 0, code = 0;
+  // An autolink may follow, and a `(` in it asks nothing.
+  bool angle = false;
   *widest = 0;
   while (!closes && !(lent && read >= LENT_TAIL_KEEP)) {
     int32_t c = lexer->lookahead;
@@ -18560,8 +18566,9 @@ static LentTail read_lent_tail(Scanner *s, TSLexer *lexer, bool lent, uint32_t *
       code = !code ? ticks : code == ticks ? 0 : code;
       ticks = 0;
     }
+    if (c == '<') angle = true;
     if (c == '(') {
-      parens += !code;
+      parens += !code && !angle;
       array_push(&open, read << 1 | (previous == ']'));
     } else if (c == ')') {
       bool inner = open.size > 0;
@@ -18580,8 +18587,9 @@ static LentTail read_lent_tail(Scanner *s, TSLexer *lexer, bool lent, uint32_t *
     }
   }
   array_delete(&open);
-  // No destination read this far runs on for longer. A `(` in code asks nothing.
-  if (!lent && (ends || closes) && read < LENT_TAIL_TAKE) s->lend_wait = parens;
+  // No destination read this far runs on for longer. Capped, as a `(` that did
+  // not ask after all leaves its count to a later one.
+  if (!lent && (ends || closes) && read < LENT_TAIL_TAKE) s->lend_wait = parens < LEND_WAIT_MAX ? parens : LEND_WAIT_MAX;
   if (lent) return next.near && ends && read < LENT_TAIL_KEEP ? LEND_DROP : LEND_NOTHING;
   return next.near && ends && !closes && read >= LENT_TAIL_TAKE ? LEND_NOTE : LEND_NOTHING;
 }
