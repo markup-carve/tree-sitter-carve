@@ -14973,6 +14973,12 @@ static bool closer_may_be_hidden(const BracketProbe *probe, uint32_t end) {
   return false;
 }
 
+// The innermost extension may stay open behind its closer.
+static bool extension_may_stay_open(Scanner *s) {
+  const Inline *extension = find_inline(s, EXTENSION);
+  return extension && (extension->flags & INLINE_ANGLE_UNKNOWN) == INLINE_ANGLE_UNKNOWN;
+}
+
 // Does a `>` stand ahead on this line, before the extension's closer? Notes on
 // the extension where a long read found none.
 static bool angle_closes_ahead(Scanner *s, TSLexer *host, Inline *extension) {
@@ -14996,8 +15002,15 @@ static bool angle_closes_ahead(Scanner *s, TSLexer *host, Inline *extension) {
     if (passed_extension_close(s, lexer, extension)) break;
     bracket_probe_rewind(&probe, behind);
   }
-  if (!closed && !angle && !at_line_end(lexer) && read >= ANGLE_REACH && (noted || !extension->literal_closes))
-    extension->flags |= INLINE_NO_ANGLE_CLOSE;
+  bool certain = !angle && !at_line_end(lexer) && (noted || !extension->literal_closes);
+  if (!closed && angle == INLINE_ANGLE_UNKNOWN && read >= ANGLE_REACH) {
+    // Whichever `]` ends the extension, no `>` stands before it.
+    for (uint32_t left = read; left && !lexer->eof(lexer) && !at_line_end(lexer) && lexer->lookahead != '>'; --left)
+      advance(s, lexer);
+    certain = lexer->eof(lexer) || at_line_end(lexer);
+  }
+  if (!closed && certain && read >= ANGLE_REACH)
+    extension->flags = (uint8_t)((extension->flags & ~INLINE_ANGLE_UNKNOWN) | INLINE_NO_ANGLE_CLOSE);
   array_delete(&probe.characters);
   return closed;
 }
@@ -17679,11 +17692,16 @@ static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, ch
   return true;
 }
 
-// After a found closer: true when it cannot open (whitespace follows) and the
-// rest of its line holds no `bare` and nothing the closer probe would treat
-// as opaque, so no opener of the kind at or after it exists on the line.
-static bool closer_last_on_line(Scanner *s, TSLexer *lexer, char bare) {
-  if (lexer->lookahead != ' ' && lexer->lookahead != '\t' && !at_line_end(lexer) &&
+// After a found closer: true when it cannot open (whitespace follows, or a word
+// stands before it and a `]` behind) and the rest of its line holds no `bare`
+// and nothing the closer probe would treat as opaque, so no opener of the kind
+// at or after it exists on the line.
+static bool closer_last_on_line(Scanner *s, BracketProbe *probe, char bare) {
+  TSLexer *lexer = &probe->lexer;
+  const BracketProbeCharacter *behind = probe->characters.contents + probe->position;
+  bool in_brackets = lexer->lookahead == ']' && probe->position > 1 && behind[-1].character == bare &&
+                     carve_is_word(behind[-2].character);
+  if (!in_brackets && lexer->lookahead != ' ' && lexer->lookahead != '\t' && !at_line_end(lexer) &&
       !lexer->eof(lexer)) return false;
   bool in_row = find_block(s, TABLE_ROW) != NULL;
   while (!lexer->eof(lexer) && !at_line_end(lexer)) {
@@ -17722,7 +17740,7 @@ static bool is_bare_closer_marker(int32_t c) {
 static bool opens_opaque(int32_t c) {
   switch (c) {
   case '<': case '{': case '\\': case '%': case '|': case '$': case '"': case '\'': case '^':
-  case '!': case ':':
+  case ':':
     return true;
   default:
     return false;
@@ -17736,11 +17754,12 @@ static bool probe_skips_plainly(const BracketProbe *probe, char bare) {
   bool ticks = false, brackets = false, in_pair = false;
   for (uint32_t i = 0; i < probe->characters.size; ++i) {
     int32_t c = probe->characters.contents[i].character;
-    if (opens_opaque(c) || (in_pair && is_bare_closer_marker(c))) return false;
+    bool in_word = i && i + 1 < probe->characters.size &&
+                   carve_is_word(probe->characters.contents[i - 1].character) &&
+                   carve_is_word(probe->characters.contents[i + 1].character);
+    if (opens_opaque(c) || (in_pair && is_bare_closer_marker(c) && (c == bare || !in_word))) return false;
     // A mark inside a word stops a later opener's read.
-    if (c == bare && (bare == '*' || bare == '/') && i && i + 1 < probe->characters.size &&
-        carve_is_word(probe->characters.contents[i - 1].character) &&
-        carve_is_word(probe->characters.contents[i + 1].character)) return false;
+    if (c == bare && (bare == '*' || bare == '/') && in_word) return false;
     ticks = ticks || c == '`';
     brackets = brackets || c == '[';
     // `noted_closer_outside` counts on flat pairs.
@@ -17779,7 +17798,7 @@ static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char b
   if (last_on_line)
     *last_on_line = closer && !s->probe_crossed_line &&
                     (!s->probe_skipped_opaque || (probe.characters.size > LONG_PAIRED_PROBE && probe_skips_plainly(&probe, bare))) &&
-                    closer_last_on_line(s, &probe.lexer, bare);
+                    closer_last_on_line(s, &probe, bare);
   bool read_all = true;
   if (!closer && s->probe_reached_end && probe.extension_cut) {
     // A parse version that takes the extension's closer as text reads on to the
@@ -17830,7 +17849,8 @@ static uint16_t closer_probe_scope_of(Scanner *s, uint32_t open) {
   hash = (hash ^ open) * 16777619u;
   for (uint32_t i = 0; i < open; ++i) {
     Inline *e = *array_get(s->open_inline, i);
-    hash = (hash ^ (uint32_t)(e->type | e->flags << 8)) * 16777619u;
+    uint8_t flags = e->type == EXTENSION ? INLINE_BRACED : e->flags;
+    hash = (hash ^ (uint32_t)(e->type | flags << 8)) * 16777619u;
   }
   return (uint16_t)(hash ^ hash >> 16);
 }
@@ -17876,7 +17896,7 @@ static bool bare_closer_ahead(Scanner *s, TSLexer *lexer, char bare, bool *combi
   s->unclosable_kinds &= (uint16_t)~FAR_CLOSER(bare);
   bool closer = bare_closer_skips_brackets_noting(
       s, lexer, bare, combined_literal,
-      combined_literal || find_inline(s, EXTENSION) ? NULL : &last_on_line);
+      combined_literal || extension_may_stay_open(s) ? NULL : &last_on_line);
   if (s->closer_noted_outside) {
     s->closer_noted_outside = s->probe_far_closer = false;
     s->unclosable_kinds = unclosable;
@@ -20703,6 +20723,9 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
     uint32_t newlines = s->host_marked ? s->host_newlines_at_mark : s->host_newlines;
     if (newlines) for (uint32_t i = 0; i < s->open_inline->size; ++i) {
       Inline *e = *array_get(s->open_inline, i);
+      // The answer held for the line it was read on.
+      if (e->type == EXTENSION && (e->flags & INLINE_ANGLE_UNKNOWN) == INLINE_NO_ANGLE_CLOSE)
+        e->flags |= INLINE_ANGLE_UNKNOWN;
       if (e->type != EXTENSION || !e->literal_closes) continue;
       uint32_t ahead = extension_close_newlines(e);
       // The closer's line is behind.
