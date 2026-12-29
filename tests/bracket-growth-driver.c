@@ -1,24 +1,29 @@
-// Parse time of long `[` runs grows linearly (#770): each shape at 16k
-// characters may cost at most RATIO_LIMIT times its 4k time (a shape may set
-// its own sizes and limit). A quadratic path costs about 16x. One parser is
-// reused, as an editor does, and each size keeps its fastest of ROUNDS parses
-// so a busy runner does not fail it.
+// The work to parse long `[` runs grows linearly (#770): each shape at 16k
+// characters may cost at most RATIO_LIMIT times its 4k work. A quadratic path
+// costs about 16x. Work is the branches the scanner, the parser tables and the
+// runtime take, not time, so a count is the same on every runner and one parse
+// of each size is enough (#864). One parser is reused, as an editor does.
+//
+//   bracket-growth INDEX COUNT   every COUNTth shape, from INDEX
+//   bracket-growth --rescan      one shape, with a scanner made quadratic
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include "tree_sitter/api.h"
 
 const TSLanguage *tree_sitter_carve(void);
+const TSLanguage *rescanning_language(void);
+extern const char *rescan_source;
 
-// The work is exactly linear; the wall time of a 4x larger tree runs a few
-// percent over 4x from memory effects alone.
 #define RATIO_LIMIT 4.5
-#define ROUNDS 7
 #define SMALL 4000
 #define LARGE 16000
+// Steps the nested links below may take. They used to have 50 ms, which is
+// more than this on any machine that takes under 2 ns a step.
+#define NESTED_LIMIT 25000000
 
 typedef struct {
   const char *name;
@@ -26,8 +31,6 @@ typedef struct {
   // Multiplies both sizes, for a path that is quadratic only over a large
   // constant. 0 means 1.
   size_t scale;
-  // Replaces RATIO_LIMIT where memory effects alone come close to it.
-  double limit;
 } Shape;
 
 static const Shape SHAPES[] = {
@@ -67,20 +70,20 @@ static const Shape SHAPES[] = {
     {"refused notes with an opener in code", "", "^[ [^[b]] x `[` ", "\n"},
     {"unclosed images behind a star", "*", "![a ", "\n"},
     {"unclosed images before one closer", "*x /x _x ~x =x ^x ,x ", "![a ", "]\n", .scale = 8},
-    {"unclosed image destinations", "*", "![a](", "\n", .limit = 6},
-    {"unclosed image destinations before one )", "*", "![a](", ")\n", .limit = 6},
-    {"unclosed image destinations with a pair", "*", "![a]((b)", "\n", .limit = 6},
-    {"unclosed image destinations, no line end", "*", "![a](", "", .limit = 6},
-    {"unclosed link destinations", "", "[a](", "\n", .limit = 6},
-    {"unclosed destinations before a word", "", "[a](", " x\n", .limit = 6},
-    {"unclosed destinations with a slash", "", "[a](/", "\n", .limit = 6},
-    {"unclosed destinations with a comment", "", "[a]({%c%}", "\n", .limit = 6},
-    {"unclosed destinations with a note", "", "[a](^[b]", "\n", .limit = 6},
-    {"footnotes before unclosed destinations", "", "[^q]![a](", "\n", .limit = 6},
+    {"unclosed image destinations", "*", "![a](", "\n"},
+    {"unclosed image destinations before one )", "*", "![a](", ")\n"},
+    {"unclosed image destinations with a pair", "*", "![a]((b)", "\n"},
+    {"unclosed image destinations, no line end", "*", "![a](", ""},
+    {"unclosed link destinations", "", "[a](", "\n"},
+    {"unclosed destinations before a word", "", "[a](", " x\n"},
+    {"unclosed destinations with a slash", "", "[a](/", "\n"},
+    {"unclosed destinations with a comment", "", "[a]({%c%}", "\n"},
+    {"unclosed destinations with a note", "", "[a](^[b]", "\n"},
+    {"footnotes before unclosed destinations", "", "[^q]![a](", "\n"},
     {"unclosed stars in a cell (#852)", "| ", "*x ", " |\n"},
     {"unclosed image destinations in a cell (#852)", "| *", "![a](", " |\n"},
     {"the same, glued to the pipe (#852)", "| *", "![a](", "|\n"},
-    {"unclosed link destinations in a cell (#852)", "| ", "[a](", " |\n", .limit = 6},
+    {"unclosed link destinations in a cell (#852)", "| ", "[a](", " |\n"},
     {"unclosed image destinations in an extension (#852)", ":x[*", "![a](", "]\n"},
     {"underscores behind quotes in a cell", "| ", "a '_a ", " |\n"},
     {"underscores behind code in a cell", "| ", "`c`_a ", " |\n"},
@@ -88,10 +91,10 @@ static const Shape SHAPES[] = {
     {"marks in short cells", "| ", "~|_", " |\n"},
     {"glued marks in short cells", "| ", "=|_", " |\n"},
     {"extensions with an unclosed star", "", ":x[*a] ", "\n"},
-    {"stars before unclosed destinations (#853)", "", "*a [b](", "\n", .limit = 6},
-    {"underscores before unclosed destinations (#853)", "", "_a [b](", "\n", .limit = 6},
-    {"tildes before unclosed destinations (#853)", "", "~a [b](", "\n", .limit = 6},
-    {"brackets before unclosed destinations (#853)", "", "[b]([", "\n", .limit = 6},
+    {"stars before unclosed destinations (#853)", "", "*a [b](", "\n"},
+    {"underscores before unclosed destinations (#853)", "", "_a [b](", "\n"},
+    {"tildes before unclosed destinations (#853)", "", "~a [b](", "\n"},
+    {"brackets before unclosed destinations (#853)", "", "[b]([", "\n"},
     {"notes with a bracket in code", "", "^[a `[` b] ", "\n"},
     {"refused notes with a closer in code", "", "^[a `]` b ", "\n"},
     {"refused ^[ [^[b]] notes with code", "", "^[ [^[b]] x `q` ", "\n"},
@@ -135,6 +138,11 @@ static const Shape SHAPES[] = {
      "\n"},
 };
 
+#define SHAPE_COUNT (sizeof(SHAPES) / sizeof(SHAPES[0]))
+
+// The shape --rescan parses.
+#define RESCAN_SHAPE "[! run (CC-1489)"
+
 static char *build(const Shape *shape, size_t chars, uint32_t *length) {
   size_t head = strlen(shape->head), unit = strlen(shape->unit), tail = strlen(shape->tail);
   size_t units = chars / unit;
@@ -151,62 +159,82 @@ static char *build(const Shape *shape, size_t chars, uint32_t *length) {
   return source;
 }
 
-static double now_ms(void) {
-  struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
-  return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
-}
+uint64_t carve_work;
 
-static double parse_ms(TSParser *parser, const char *source, uint32_t length) {
-  double start = now_ms();
+// Called on every branch of a file built with -fsanitize-coverage=trace-pc.
+// This file is not, so the counter does not count itself.
+void __sanitizer_cov_trace_pc(void) { ++carve_work; }
+
+static uint64_t parse_work(TSParser *parser, const char *source, uint32_t length) {
+  rescan_source = source;
+  uint64_t before = carve_work;
   TSTree *tree = ts_parser_parse_string(parser, NULL, source, length);
-  double elapsed = now_ms() - start;
+  uint64_t work = carve_work - before;
   if (!tree) exit(2);
   ts_tree_delete(tree);
   ts_parser_reset(parser);
-  return elapsed;
+  // A build without the instrumentation counts nothing and passes any shape.
+  if (work < length) {
+    fprintf(stderr, "%" PRIu64 " steps for %u characters: the build is not counted\n", work, length);
+    exit(2);
+  }
+  return work;
 }
 
-int main(void) {
-  TSParser *parser = ts_parser_new();
-  if (!parser || !ts_parser_set_language(parser, tree_sitter_carve())) return 2;
-  int failed = 0;
-  for (size_t i = 0; i < sizeof(SHAPES) / sizeof(SHAPES[0]); ++i) {
-    uint32_t small_length, large_length;
-    size_t scale = SHAPES[i].scale ? SHAPES[i].scale : 1;
-    double limit = SHAPES[i].limit > 0 ? SHAPES[i].limit : RATIO_LIMIT;
-    char *small = build(&SHAPES[i], SMALL * scale, &small_length);
-    char *large = build(&SHAPES[i], LARGE * scale, &large_length);
-    double small_ms = 1e18, large_ms = 1e18;
-    // Interleaved, so a load spike hits both sizes alike.
-    for (int round = 0; round < ROUNDS; ++round) {
-      double s = parse_ms(parser, small, small_length);
-      double l = parse_ms(parser, large, large_length);
-      if (s < small_ms) small_ms = s;
-      if (l < large_ms) large_ms = l;
-    }
-    double ratio = large_ms / small_ms;
-    bool over = ratio > limit;
-    printf("%s %-30s %zuk %8.2f ms  %zuk %8.2f ms  ratio %5.2f\n", over ? "FAIL" : "ok  ",
-           SHAPES[i].name, SMALL * scale / 1000, small_ms, LARGE * scale / 1000, large_ms, ratio);
-    failed |= over;
-    free(small);
-    free(large);
-  }
+// Whether the shape grows faster than RATIO_LIMIT.
+static bool grows_too_fast(TSParser *parser, const Shape *shape) {
+  uint32_t small_length, large_length;
+  size_t scale = shape->scale ? shape->scale : 1;
+  char *small = build(shape, SMALL * scale, &small_length);
+  char *large = build(shape, LARGE * scale, &large_length);
+  uint64_t small_work = parse_work(parser, small, small_length);
+  uint64_t large_work = parse_work(parser, large, large_length);
+  double ratio = (double)large_work / (double)small_work;
+  bool over = ratio > RATIO_LIMIT;
+  printf("%s %-30s %zuk %10.3f M  %zuk %10.3f M  ratio %5.2f\n", over ? "FAIL" : "ok  ",
+         shape->name, SMALL * scale / 1000, small_work / 1e6, LARGE * scale / 1000,
+         large_work / 1e6, ratio);
+  free(small);
+  free(large);
+  return over;
+}
 
-  // Nested links inside text brackets: a note that splits parse versions the
-  // grammar merges made this hang (CC-1567).
+// Nested links inside text brackets: a note that splits parse versions the
+// grammar merges made this hang (CC-1567). It takes about 0.6 M steps.
+static bool nested_links_hang(TSParser *parser) {
   const char *nested = "^*[*[[*^*[*[[*^*[*[[*^*[*x](u)^]]](u)^]]](u)^]]](u)\n";
-  double nested_ms = 1e18;
-  for (int round = 0; round < ROUNDS; ++round) {
-    double ms = parse_ms(parser, nested, (uint32_t)strlen(nested));
-    if (ms < nested_ms) nested_ms = ms;
-  }
-  bool slow = nested_ms > 50.0;
-  printf("%s %-30s %8.2f ms (limit 50 ms)\n", slow ? "FAIL" : "ok  ", "CC-1567 nested links",
-         nested_ms);
-  failed |= slow;
+  uint64_t work = parse_work(parser, nested, (uint32_t)strlen(nested));
+  bool over = work > NESTED_LIMIT;
+  printf("%s %-30s %10.3f M (limit %.0f M)\n", over ? "FAIL" : "ok  ", "CC-1567 nested links",
+         work / 1e6, NESTED_LIMIT / 1e6);
+  return over;
+}
 
+int main(int argc, char **argv) {
+  bool rescan = argc == 2 && !strcmp(argv[1], "--rescan");
+  size_t index = argc == 3 ? strtoul(argv[1], NULL, 10) : 0;
+  size_t count = argc == 3 ? strtoul(argv[2], NULL, 10) : 0;
+  if (!rescan && index >= count) {
+    fprintf(stderr, "usage: bracket-growth INDEX COUNT | --rescan\n");
+    return 2;
+  }
+  setvbuf(stdout, NULL, _IOLBF, BUFSIZ);
+  TSParser *parser = ts_parser_new();
+  const TSLanguage *language = rescan ? rescanning_language() : tree_sitter_carve();
+  if (!parser || !ts_parser_set_language(parser, language)) return 2;
+  bool failed = false;
+  if (rescan) {
+    // Many tokens, unlike a bare `[` run. The same shape passes above with the
+    // real scanner.
+    size_t i = 0;
+    while (strcmp(SHAPES[i].name, RESCAN_SHAPE)) ++i;
+    failed = grows_too_fast(parser, &SHAPES[i]);
+  } else {
+    // The nested links count as the shape after the last one.
+    for (size_t i = index; i <= SHAPE_COUNT; i += count) {
+      failed |= i < SHAPE_COUNT ? grows_too_fast(parser, &SHAPES[i]) : nested_links_hang(parser);
+    }
+  }
   ts_parser_delete(parser);
   return failed ? 1 : 0;
 }
