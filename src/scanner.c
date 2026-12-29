@@ -967,10 +967,10 @@ typedef struct {
   bool note_here;
   // Counts the parses this scanner has started; see `NOTE_NEXT_TOKEN`.
   uint16_t parse_generation;
-  // How many of the next `(` on this line lend no note (`lend_tail_note`), and
-  // how many the last read that left none skipped. A saving only: not serialized.
+  // How many of the next `(` on this line lend no note, and what the wait after
+  // those is taken from (`lend_tail_note`). A saving only: not serialized.
   uint8_t lend_wait;
-  uint8_t lend_skipped;
+  uint8_t lend_wait_next;
   // `line_ends_soon` found this line's end. Not serialized either.
   bool line_end_near;
   bool note_written;
@@ -1396,7 +1396,8 @@ static void resolve_deferred_column(Scanner *s, TSLexer *host);
 // What reads on a line saved for its later tokens ends with the line.
 static void forget_line_reads(Scanner *s) {
   // Few lines hold more parentheses than these, and need no note.
-  s->lend_wait = s->lend_skipped = 3;
+  s->lend_wait = 3;
+  s->lend_wait_next = 0;
   s->line_end_near = false;
 }
 
@@ -18139,11 +18140,16 @@ static bool link_tail_ends_within(Scanner *s, BracketProbe *reader, uint32_t sta
 
 // The next destination is short, or close to it.
 static bool line_ends_soon(Scanner *s, TSLexer *lexer) {
-  for (unsigned i = 0; i < 2 * LONG_PAIRED_TAIL && !s->line_end_near; ++i) {
-    if (lexer->eof(lexer) || at_line_end(lexer)) s->line_end_near = true;
-    else advance(s, lexer);
+  if (s->line_end_near) return true;
+  for (unsigned i = 0; i < 2 * LONG_PAIRED_TAIL; ++i) {
+    if (lexer->eof(lexer) || at_line_end(lexer)) {
+      // A scan may have read far behind its token, and the next one stands there.
+      s->line_end_near = s->host_marked && s->host_advances - s->host_advances_at_mark < 2 * LONG_PAIRED_TAIL;
+      return true;
+    }
+    advance(s, lexer);
   }
-  return s->line_end_near;
+  return false;
 }
 
 static void drop_lent_tails(Scanner *s) {
@@ -18520,10 +18526,9 @@ static void lend_line_tail_note(Scanner *s, TSLexer *lexer) {
   s->link_tail_span = 0;
 }
 
-// Near a line's end no read leaves a note, so each that leaves none doubles the
-// number of parentheses up to the next one.
-#define LEND_WAIT_MAX 31
-
+// Near a line's end no read leaves a note, so after one that left none up to 31
+// parentheses go by unread. How many varies, or a line that repeats could hide
+// from every read the one place that takes a note.
 static void lend_tail_note(Scanner *s, TSLexer *lexer) {
   bool noted = s->link_tail_note || s->cut_tail_note;
   if (!noted && s->lend_wait) {
@@ -18542,9 +18547,10 @@ static void lend_tail_note(Scanner *s, TSLexer *lexer) {
     s->link_tail_open_first = open_first;
   }
   s->col_base = base;
-  if (noted || s->link_tail_note || s->cut_tail_note) s->lend_skipped = 0;
-  else if (s->lend_skipped < LEND_WAIT_MAX) s->lend_skipped = (uint8_t)(2 * s->lend_skipped + 1);
-  s->lend_wait = s->lend_skipped;
+  if (!noted && !s->link_tail_note && !s->cut_tail_note) {
+    s->lend_wait_next = (uint8_t)(5 * s->lend_wait_next + 131);
+    s->lend_wait = s->lend_wait_next >> 3;
+  }
 }
 
 static bool probe_square_bracket_lookahead_states(Scanner *s, BracketProbe *probe,
