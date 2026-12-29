@@ -18422,6 +18422,36 @@ static void lend_cut_tail_note(Scanner *s, BracketProbe *probe) {
   }
 }
 
+// The version that takes a label lends the note itself, from the label's `]`. It
+// goes where the destination ends within `LONG_PAIRED_TAIL`.
+static void lend_label_tail_note(Scanner *s, BracketProbe *probe) {
+  if (s->host_crossed_line) return;
+  uint32_t base = s->col_base;
+  bool open_line = s->link_tail_open_line, open_first = s->link_tail_open_first;
+  advance(s, &probe->lexer);
+  if (probe->lexer.lookahead != '(') return;
+  advance(s, &probe->lexer);
+  uint32_t tail = probe->position;
+  bool cell = find_block(s, TABLE_ROW) != NULL;
+  for (unsigned read = 0; read < 1u + cell; ++read) {
+    probe->cell_tail = cell && !read;
+    uint8_t cut = link_tail_cut(probe);
+    bool *lent = cut ? &s->cut_tail_lent : &s->link_tail_lent;
+    if (cut ? cut_tail_holds(s, cut) : s->link_tail_note) {
+      if (*lent && link_tail_ends_within(s, probe, tail, LONG_PAIRED_TAIL)) drop_lent_tails(s);
+      break;
+    }
+    bracket_probe_rewind(probe, tail);
+    if (link_tail_ends_within(s, probe, tail, LONG_PAIRED_TAIL)) break;
+    scan_inline_link_tail(s, &probe->lexer, 0, NULL, NULL);
+    if (!(cut ? cut_tail_holds(s, cut) : s->link_tail_note)) break;
+    *lent = true;
+  }
+  s->col_base = base;
+  s->link_tail_open_line = open_line;
+  s->link_tail_open_first = open_first;
+}
+
 // Does the next destination open near enough?
 static bool link_tail_near(Scanner *s, BracketProbe *probe) {
   TSLexer *lexer = &probe->lexer;
@@ -23034,9 +23064,12 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     // A refusal stands past the `[`, so it ends the scan.
     if (valid_symbols[LINK_LABEL_START] && !valid_symbols[ERROR] && s->host_advances == 0) {
       mark_end(s, lexer);
-      if (!link_label_ahead(s, lexer)) return false;
+      BracketProbe probe = bracket_probe_new(s, lexer);
+      bool label = probe_link_label(s, &probe);
+      if (label) lend_label_tail_note(s, &probe);
+      array_delete(&probe.characters);
       lexer->result_symbol = LINK_LABEL_START;
-      return true;
+      return label;
     }
     if (valid_symbols[LITERAL_RUN] && !valid_symbols[ERROR] &&
         !zero_width_mark_pending(valid_symbols) &&
