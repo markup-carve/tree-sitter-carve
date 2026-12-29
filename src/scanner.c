@@ -18333,7 +18333,7 @@ static bool link_label_ahead(Scanner *s, TSLexer *lexer);
 
 // Reads the destination behind a label only for its note. The parse version that
 // takes the label never asks about it, and would leave each later one to a read
-// of its own. The probe stands on the label's `]`. A destination that ends within
+// of its own. The probe stands behind the `(`. A destination that ends within
 // `take` characters leaves no note, and one within `keep` drops a lent one.
 #define COLLAPSED_TAIL_TAKE 1024
 #define COLLAPSED_TAIL_KEEP 64
@@ -18342,9 +18342,6 @@ static void lend_tail_note(Scanner *s, BracketProbe *probe, uint32_t take,
   if (s->host_crossed_line) return;
   uint32_t base = s->col_base;
   bool open_line = s->link_tail_open_line, open_first = s->link_tail_open_first;
-  advance(s, &probe->lexer);
-  if (probe->lexer.lookahead != '(') return;
-  advance(s, &probe->lexer);
   uint32_t tail = probe->position;
   bool cell = find_block(s, TABLE_ROW) != NULL;
   // In a cell the `]` of the bracket asks past the cell, as a bracket's own
@@ -18368,12 +18365,42 @@ static void lend_tail_note(Scanner *s, BracketProbe *probe, uint32_t take,
   s->link_tail_open_first = open_first;
 }
 
+// Another destination opens a few characters ahead: one alone is read once, and
+// a `(` in plain text has none.
+static bool link_tail_near(Scanner *s, BracketProbe *probe) {
+  uint32_t start = probe->position, base = s->col_base;
+  TSLexer *lexer = &probe->lexer;
+  int32_t previous = 0;
+  bool near = false;
+  while (!near && probe->position < start + COLLAPSED_TAIL_KEEP && !lexer->eof(lexer) && !at_line_end(lexer) &&
+         !is_destination_space(lexer->lookahead)) {
+    near = previous == ']' && lexer->lookahead == '(';
+    if (!near && lexer->lookahead == '(') break;
+    previous = lexer->lookahead;
+    advance(s, lexer);
+  }
+  bracket_probe_rewind(probe, start);
+  s->col_base = base;
+  return near;
+}
+
+// The same as `lend_tail_note` with the probe on the label's `]`.
+static void lend_label_tail_note(Scanner *s, BracketProbe *probe, uint32_t take, uint32_t keep) {
+  uint32_t base = s->col_base;
+  advance(s, &probe->lexer);
+  if (probe->lexer.lookahead == '(') {
+    advance(s, &probe->lexer);
+    lend_tail_note(s, probe, take, keep);
+  }
+  s->col_base = base;
+}
+
 // The scanner offers a link's label only where one matches.
 static bool parse_link_label_start(Scanner *s, TSLexer *lexer) {
   mark_end(s, lexer);
   BracketProbe probe = bracket_probe_new(s, lexer);
   bool label = probe_link_label(s, &probe);
-  if (label) lend_tail_note(s, &probe, LONG_PAIRED_TAIL, LONG_PAIRED_TAIL);
+  if (label) lend_label_tail_note(s, &probe, LONG_PAIRED_TAIL, LONG_PAIRED_TAIL);
   array_delete(&probe.characters);
   lexer->result_symbol = LINK_LABEL_START;
   return label;
@@ -18424,7 +18451,7 @@ static bool probe_square_bracket_lookahead_states(Scanner *s, BracketProbe *prob
     if (collapsed) {
       // No token starts a collapsed label, so its destination is read here.
       advance(s, lexer);
-      lend_tail_note(s, probe, COLLAPSED_TAIL_TAKE, COLLAPSED_TAIL_KEEP);
+      lend_label_tail_note(s, probe, COLLAPSED_TAIL_TAKE, COLLAPSED_TAIL_KEEP);
       bracket_probe_rewind(probe, label);
       s->col_base = base;
     }
@@ -19009,6 +19036,14 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       if (s->probe_reach && find_block(s, TABLE_ROW) && s->no_closer_kinds == kinds &&
           s->closer_ahead_kinds == ahead && s->unclosable_kinds == unclosable)
         s->unclosable_kinds |= NO_ROW_NOTES;
+    }
+    // Behind an empty text (`[](`) no bracket probe has read the destination.
+    // A host that has moved gives the token a width, which a mark would change.
+    if (inline_type == PARENS_SPAN && !s->host_advances) {
+      mark_end(s, lexer);
+      BracketProbe probe = bracket_probe_new(s, lexer);
+      if (link_tail_near(s, &probe)) lend_tail_note(s, &probe, COLLAPSED_TAIL_TAKE, COLLAPSED_TAIL_KEEP);
+      array_delete(&probe.characters);
     }
     // We need to output the token common to both the fallback symbol and
     // the span so the resolver will detect the collision.
