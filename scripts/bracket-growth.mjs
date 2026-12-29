@@ -23,7 +23,8 @@ function run(command, args) {
     child.on('error', reject);
     child.on('close', (status, signal) => {
       if (signal) stderr += `${path.basename(command)} ${args.join(' ')}: ended by ${signal}\n`;
-      resolve({ status: status ?? 1, stdout, stderr });
+      // Not 1, which is the driver's own answer for a shape over the limit.
+      resolve({ status: status ?? 2, stdout, stderr });
     });
   });
 }
