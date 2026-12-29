@@ -18369,6 +18369,8 @@ static bool link_label_ahead(Scanner *s, TSLexer *lexer);
 #define LENT_TAIL_TAKE 1024
 #define LENT_TAIL_KEEP 64
 #define LENT_TAIL_NEAR 1024
+// From this length on a read that leaves no note says so (`link_tail_refused`).
+#define LENT_TAIL_REFUSE 1536
 // What a `(` ahead takes off that distance: a run of them has no destination.
 #define LENT_TAIL_PAREN 128
 
@@ -18420,7 +18422,8 @@ static void lend_cut_tail_note(Scanner *s, BracketProbe *probe) {
     if (link_tail_ends_within(s, probe, 0, LENT_TAIL_TAKE)) break;
     scan_inline_link_tail(s, &probe->lexer, 0, NULL, NULL);
     if (!(cut ? cut_tail_holds(s, cut) : s->link_tail_note)) {
-      s->link_tail_refused = !read;
+      bracket_probe_rewind(probe, 0);
+      s->link_tail_refused = !read && !link_tail_ends_within(s, probe, 0, LENT_TAIL_REFUSE);
       break;
     }
     *(cut ? &s->cut_tail_lent : &s->link_tail_lent) = true;
@@ -18467,7 +18470,7 @@ static void lend_line_tail_note(Scanner *s, TSLexer *lexer) {
   }
   bool at_space = is_destination_space(lexer->lookahead);
   if (read < LENT_TAIL_TAKE) return;
-  s->link_tail_refused = true;
+  s->link_tail_refused = read >= LENT_TAIL_REFUSE;
   if (widest >= UINT32_C(1) << 26 || !(at_space || at_line_end(lexer) || lexer->eof(lexer))) return;
   bool ended_at_eof = !at_line_end(lexer);
   // Behind a space a title may close this destination, and a later one is not
