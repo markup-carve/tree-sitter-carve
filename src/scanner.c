@@ -17011,11 +17011,12 @@ static uint32_t plain_attribute_length(const BracketProbe *probe, uint32_t at) {
 static bool cell_ends_at_pipe(Scanner *s, const BracketProbe *probe, bool labels) {
   if (open_span_holds_pipe(s, false)) return false;
   const BracketProbeCharacter *text = probe->characters.contents;
+  bool attributes = labels && probe->characters.size > LONG_PAIRED_PROBE;
   // A label or an extension payload holds a `|` until its `]`.
   bool in_name = false, holds_pipe = false, label = false;
   for (uint32_t i = 0; i < probe->characters.size; ++i) {
     int32_t c = text[i].character, previous = i ? text[i - 1].character : ' ';
-    uint32_t attribute = labels && c == '{' && previous == ']' && !holds_pipe ? plain_attribute_length(probe, i) : 0;
+    uint32_t attribute = attributes && c == '{' && previous == ']' && !holds_pipe ? plain_attribute_length(probe, i) : 0;
     if (attribute) {
       i += attribute - 1;
       continue;
