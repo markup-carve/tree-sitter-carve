@@ -18395,6 +18395,17 @@ static bool next_tail_step(NextTail *next, int32_t c) {
   return !next->near && next->left;
 }
 
+// Does the destination end within `LENT_TAIL_KEEP`, with no `)` in it?
+static bool tail_ends_open(Scanner *s, BracketProbe *probe) {
+  uint32_t at = probe->position;
+  TSLexer *lexer = &probe->lexer;
+  while (probe->position < LENT_TAIL_KEEP && !lexer->eof(lexer) && !at_line_end(lexer) && lexer->lookahead != ')' &&
+         !is_destination_space(lexer->lookahead)) advance(s, lexer);
+  bool open = probe->position < LENT_TAIL_KEEP && lexer->lookahead != ')';
+  bracket_probe_rewind(probe, at);
+  return open;
+}
+
 // A cell or an extension payload may end before the line does: only a probe
 // sees where.
 static void lend_cut_tail_note(Scanner *s, BracketProbe *probe) {
@@ -18405,8 +18416,7 @@ static void lend_cut_tail_note(Scanner *s, BracketProbe *probe) {
     probe->cell_tail = cell && !read;
     uint8_t cut = link_tail_cut(probe);
     if (cut ? cut_tail_holds(s, cut) : s->link_tail_note) {
-      if ((cut ? s->cut_tail_lent : s->link_tail_lent) && link_tail_ends_within(s, probe, 0, LENT_TAIL_KEEP))
-        drop_lent_tails(s);
+      if ((cut ? s->cut_tail_lent : s->link_tail_lent) && tail_ends_open(s, probe)) drop_lent_tails(s);
       break;
     }
     bracket_probe_rewind(probe, 0);
@@ -18476,7 +18486,7 @@ static void lend_line_tail_note(Scanner *s, TSLexer *lexer) {
     advance(s, lexer);
   }
   if (lent) {
-    if (next.near && read < LENT_TAIL_KEEP) drop_lent_tails(s);
+    if (next.near && read < LENT_TAIL_KEEP && lexer->lookahead != ')') drop_lent_tails(s);
     return;
   }
   bool at_space = is_destination_space(lexer->lookahead);
