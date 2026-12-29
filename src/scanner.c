@@ -18355,18 +18355,17 @@ static bool scan_inline_link_tail(Scanner *s, TSLexer *lexer, char bare, bool *c
 
 static bool link_label_ahead(Scanner *s, TSLexer *lexer);
 
-// Reads the destination behind a label only for its note. The parse version that
-// takes the label never asks about it, and would leave each later one to a read
-// of its own. The probe stands behind the `(`. A destination that ends within
-// `take` characters leaves no note, and one within `keep` drops a lent one.
-#define COLLAPSED_TAIL_TAKE 1024
-#define COLLAPSED_TAIL_KEEP 64
-static void lend_tail_note(Scanner *s, BracketProbe *probe, uint32_t take,
-                           uint32_t keep) {
-  if (s->host_crossed_line) return;
-  uint32_t base = s->col_base;
-  bool open_line = s->link_tail_open_line, open_first = s->link_tail_open_first;
-  uint32_t tail = probe->position;
+// The parse version that takes a label or an empty text (`[a][](`) asks about no
+// destination, and would leave each later one to a read of its own. The fallback
+// of its `(` reads the destination for the note alone, where one more opens within
+// `LENT_TAIL_KEEP` characters and this one runs on for `LENT_TAIL_TAKE`. A lent
+// note goes where the destination ends within `LENT_TAIL_KEEP`.
+#define LENT_TAIL_TAKE 1024
+#define LENT_TAIL_KEEP 64
+
+// A cell or an extension payload may end before the line does: only a probe
+// sees where.
+static void lend_cut_tail_note(Scanner *s, BracketProbe *probe) {
   bool cell = find_block(s, TABLE_ROW) != NULL;
   // In a cell the `]` of the bracket asks past the cell, as a bracket's own
   // probe does: only once the cell's note is taken.
@@ -18374,60 +18373,95 @@ static void lend_tail_note(Scanner *s, BracketProbe *probe, uint32_t take,
     probe->cell_tail = cell && !read;
     uint8_t cut = link_tail_cut(probe);
     if (cut ? cut_tail_holds(s, cut) : s->link_tail_note) {
-      if ((cut ? s->cut_tail_lent : s->link_tail_lent) && link_tail_ends_within(s, probe, tail, keep)) drop_lent_tails(s);
+      if ((cut ? s->cut_tail_lent : s->link_tail_lent) && link_tail_ends_within(s, probe, 0, LENT_TAIL_KEEP))
+        drop_lent_tails(s);
       break;
     }
-    bracket_probe_rewind(probe, tail);
-    if (link_tail_ends_within(s, probe, tail, take)) break;
+    bracket_probe_rewind(probe, 0);
+    if (link_tail_ends_within(s, probe, 0, LENT_TAIL_TAKE)) break;
     scan_inline_link_tail(s, &probe->lexer, 0, NULL, NULL);
-    if (cut ? cut_tail_holds(s, cut) : s->link_tail_note)
-      *(cut ? &s->cut_tail_lent : &s->link_tail_lent) = true;
-    else break;
+    if (!(cut ? cut_tail_holds(s, cut) : s->link_tail_note)) break;
+    *(cut ? &s->cut_tail_lent : &s->link_tail_lent) = true;
   }
-  s->col_base = base;
-  s->link_tail_open_line = open_line;
-  s->link_tail_open_first = open_first;
 }
 
-// Another destination opens a few characters ahead: one alone is read once, and
-// a `(` in plain text has none.
+// Another destination opens a few characters ahead. A `(` in plain text has none.
 static bool link_tail_near(Scanner *s, BracketProbe *probe) {
-  uint32_t start = probe->position, base = s->col_base;
   TSLexer *lexer = &probe->lexer;
   int32_t previous = 0;
   bool near = false;
-  while (!near && probe->position < start + COLLAPSED_TAIL_KEEP && !lexer->eof(lexer) && !at_line_end(lexer) &&
+  while (!near && probe->position < LENT_TAIL_KEEP && !lexer->eof(lexer) && !at_line_end(lexer) &&
          !is_destination_space(lexer->lookahead)) {
     near = previous == ']' && lexer->lookahead == '(';
     if (!near && lexer->lookahead == '(') break;
     previous = lexer->lookahead;
     advance(s, lexer);
   }
-  bracket_probe_rewind(probe, start);
-  s->col_base = base;
+  bracket_probe_rewind(probe, 0);
   return near;
 }
 
-// The same as `lend_tail_note` with the probe on the label's `]`.
-static void lend_label_tail_note(Scanner *s, BracketProbe *probe, uint32_t take, uint32_t keep) {
-  uint32_t base = s->col_base;
-  advance(s, &probe->lexer);
-  if (probe->lexer.lookahead == '(') {
-    advance(s, &probe->lexer);
-    lend_tail_note(s, probe, take, keep);
+// The same without a probe: reads the line once, from the host.
+static void lend_line_tail_note(Scanner *s, TSLexer *lexer) {
+  bool near = false, escaped = false, lent = s->link_tail_note;
+  int32_t previous = 0;
+  uint32_t read = 0, widest = 0;
+  Array(uint32_t) open;
+  array_init(&open);
+  while (!lexer->eof(lexer) && !at_line_end(lexer) && !is_destination_space(lexer->lookahead)) {
+    int32_t c = lexer->lookahead;
+    near = near || (previous == ']' && c == '(');
+    if (!near && (c == '(' || read >= LENT_TAIL_KEEP)) break;
+    if (lent && read >= LENT_TAIL_KEEP) break;
+    if (c == '(' && !escaped) {
+      array_push(&open, read);
+    } else if (c == ')' && !escaped) {
+      if (!open.size) break;
+      uint32_t at = array_pop(&open);
+      if (read - at > widest) widest = read - at;
+    }
+    escaped = c == '\\' && !escaped;
+    previous = c;
+    advance(s, lexer);
+    ++read;
   }
-  s->col_base = base;
+  array_delete(&open);
+  if (lent) {
+    if (near && read < LENT_TAIL_KEEP) drop_lent_tails(s);
+    return;
+  }
+  bool at_space = is_destination_space(lexer->lookahead);
+  if (read < LENT_TAIL_TAKE || widest >= UINT32_C(1) << 26 ||
+      !(at_space || at_line_end(lexer) || lexer->eof(lexer))) return;
+  bool ended_at_eof = !at_line_end(lexer);
+  // Behind a space a title may close this destination, and a later one is not
+  // the last.
+  if (at_space) {
+    advance(s, lexer);
+    if (lexer->lookahead == '"' || lexer->lookahead == '\'') return;
+    for (previous = 0; !lexer->eof(lexer) && !at_line_end(lexer); advance(s, lexer)) {
+      if (previous == ']' && lexer->lookahead == '(') return;
+      previous = lexer->lookahead;
+    }
+  }
+  s->link_tail_note = s->link_tail_lent = true;
+  s->link_tail_eof = ended_at_eof;
+  s->link_tail_span = widest;
 }
 
-// The scanner offers a link's label only where one matches.
-static bool parse_link_label_start(Scanner *s, TSLexer *lexer) {
-  mark_end(s, lexer);
-  BracketProbe probe = bracket_probe_new(s, lexer);
-  bool label = probe_link_label(s, &probe);
-  if (label) lend_label_tail_note(s, &probe, LONG_PAIRED_TAIL, LONG_PAIRED_TAIL);
-  array_delete(&probe.characters);
-  lexer->result_symbol = LINK_LABEL_START;
-  return label;
+static void lend_tail_note(Scanner *s, TSLexer *lexer) {
+  uint32_t base = s->col_base;
+  if (!find_block(s, TABLE_ROW) && !find_inline(s, EXTENSION)) {
+    lend_line_tail_note(s, lexer);
+  } else {
+    bool open_line = s->link_tail_open_line, open_first = s->link_tail_open_first;
+    BracketProbe probe = bracket_probe_new(s, lexer);
+    if (link_tail_near(s, &probe)) lend_cut_tail_note(s, &probe);
+    array_delete(&probe.characters);
+    s->link_tail_open_line = open_line;
+    s->link_tail_open_first = open_first;
+  }
+  s->col_base = base;
 }
 
 static bool probe_square_bracket_lookahead_states(Scanner *s, BracketProbe *probe,
@@ -18472,13 +18506,6 @@ static bool probe_square_bracket_lookahead_states(Scanner *s, BracketProbe *prob
     bool collapsed = lexer->lookahead == ']';
     bracket_probe_rewind(probe, label);
     s->col_base = base;
-    if (collapsed) {
-      // No token starts a collapsed label, so its destination is read here.
-      advance(s, lexer);
-      lend_label_tail_note(s, probe, COLLAPSED_TAIL_TAKE, COLLAPSED_TAIL_KEEP);
-      bracket_probe_rewind(probe, label);
-      s->col_base = base;
-    }
     s->bracket_label_follows = collapsed || link_label_ahead(s, lexer);
     bracket_probe_rewind(probe, label);
     s->col_base = base;
@@ -19061,15 +19088,12 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
           s->closer_ahead_kinds == ahead && s->unclosable_kinds == unclosable)
         s->unclosable_kinds |= NO_ROW_NOTES;
     }
-    // Behind an empty text (`[](`) no bracket probe has read the destination.
     // A host that has moved gives the token a width, which a mark would change.
-    bool cut = find_block(s, TABLE_ROW) || find_inline(s, EXTENSION);
-    bool noted = cut ? s->cut_tail_note && !s->cut_tail_lent : s->link_tail_note && !s->link_tail_lent;
-    if (inline_type == PARENS_SPAN && !s->host_advances && !noted && !(s->state & STATE_MULTILINE_IDENTIFIER)) {
+    if (inline_type == PARENS_SPAN && !s->host_advances && !(s->state & STATE_MULTILINE_IDENTIFIER)) {
+      bool cut = find_block(s, TABLE_ROW) || find_inline(s, EXTENSION);
+      bool noted = cut ? s->cut_tail_note && !s->cut_tail_lent : s->link_tail_note && !s->link_tail_lent;
       mark_end(s, lexer);
-      BracketProbe probe = bracket_probe_new(s, lexer);
-      if (link_tail_near(s, &probe)) lend_tail_note(s, &probe, COLLAPSED_TAIL_TAKE, COLLAPSED_TAIL_KEEP);
-      array_delete(&probe.characters);
+      if (!noted) lend_tail_note(s, lexer);
     }
     // We need to output the token common to both the fallback symbol and
     // the span so the resolver will detect the collision.
@@ -22987,7 +23011,10 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   case '[':
     // A refusal stands past the `[`, so it ends the scan.
     if (valid_symbols[LINK_LABEL_START] && !valid_symbols[ERROR] && s->host_advances == 0) {
-      return parse_link_label_start(s, lexer);
+      mark_end(s, lexer);
+      if (!link_label_ahead(s, lexer)) return false;
+      lexer->result_symbol = LINK_LABEL_START;
+      return true;
     }
     if (valid_symbols[LITERAL_RUN] && !valid_symbols[ERROR] &&
         !zero_width_mark_pending(valid_symbols) &&
