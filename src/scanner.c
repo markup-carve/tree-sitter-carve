@@ -14955,14 +14955,15 @@ static bool extension_closes_at_end(Scanner *s, TSLexer *lexer) {
   return passed_extension_close(s, lexer, extension);
 }
 
-// Code, a brace, a comment or a destination may take the extension's closer at
-// `end`, which then stays open behind it. So may a gap between included ranges.
+// Code, a brace, a comment, a cross reference's `\<` or a span that crosses a
+// nested bracket may take the extension's closer at `end`, which then stays open
+// behind it. So may a gap between included ranges.
 static bool closer_may_be_hidden(const BracketProbe *probe, uint32_t end) {
   const BracketProbeCharacter *text = probe->characters.contents;
   for (uint32_t i = 0; i <= end; ++i) {
     int32_t c = text[i].character, previous = i ? text[i - 1].character : 0;
-    if (text[i].range_start || c == '`' || c == '{' || (c == '%' && previous == '%') || (c == '(' && previous == ']'))
-      return true;
+    if (text[i].range_start || c == '`' || c == '{' || c == '[' || c == '\n' || c == '\r' ||
+        (c == '%' && previous == '%') || (c == '<' && previous == '\\')) return true;
   }
   return false;
 }
@@ -14972,7 +14973,7 @@ static bool closer_may_be_hidden(const BracketProbe *probe, uint32_t end) {
 static bool angle_closes_ahead(Scanner *s, TSLexer *host, Inline *extension) {
   uint8_t angle = extension->flags & INLINE_ANGLE_UNKNOWN;
   if (angle == INLINE_NO_ANGLE_CLOSE) return false;
-  bool closed = false, noted = has_closer_note(extension);
+  bool closed = false, noted = angle != INLINE_ANGLE_UNKNOWN && has_closer_note(extension);
   BracketProbe probe = bracket_probe_new(s, host);
   probe.extension_cut = probe.cell_tail = false;
   // Without the note nothing is read twice, so the host reads on by itself.
@@ -20703,7 +20704,9 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
       if (!s->mid_line) s->past_opener = true;
     } else if (behind_opener_apart((TokenType)lexer->result_symbol)) {
       s->mid_line = false;
-      s->past_opener = true;
+      // A token of the internal lexer may cross a gap between included ranges
+      // unseen; only the column read behind it notices.
+      s->past_opener = !s->host_jumped;
     } else if (!keeps_inline_notes(lexer->result_symbol)) {
       s->mid_line = false;
       s->past_opener = false;
