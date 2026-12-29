@@ -164,6 +164,7 @@ static const Shape SHAPES[] = {
     {"unclosed destinations before a quote in a cell (#866)", "| ", "[a](", " \"x\" |\n"},
     {"autolinks with two ( in unclosed destinations (#866)", "", "[a][](<a:((>", "\n"},
     {"cells of two ( (#866)", "| ", "((|", " |\n"},
+    {"cells of a ( before a | in code (#866)", "| ", "((`a|b`", " |\n"},
     {"one near destination before far ones (#866)", "[a][](",
      "[a][]("
      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"

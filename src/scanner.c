@@ -18568,8 +18568,9 @@ static LentTail read_lent_tail(Scanner *s, TSLexer *lexer, bool lent, uint32_t *
       ends = true;
       break;
     }
-    // Input, cell and payload end at a NUL or a `|`, and the call is not cheap.
-    ends = at_line_end(lexer) || is_destination_space(c) || ((!c || c == '|') && lexer->eof(lexer));
+    // Input, cell and payload end at a NUL or a `|`. A `|` in code before any
+    // destination is passed over unasked.
+    ends = at_line_end(lexer) || is_destination_space(c) || ((!c || (c == '|' && next.near)) && lexer->eof(lexer));
     if (ends || (!next.near && !next_tail_step(&next, c) && !next.near)) break;
     if (c == '`') ++ticks;
     if (c == '<') angle = true;
