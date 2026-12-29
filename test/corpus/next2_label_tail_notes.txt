@@ -275,3 +275,18 @@ Labels behind extensions in a long cell
         (extension_inline
           (extension_marker_begin)
           content: (content))))))
+
+================================================================================
+Word star behind a destination longer than a short probe
+================================================================================
+
+*a[txt*](qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq-*a*b x*
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      begin_marker: (strong_begin)
+      content: (content)
+      end_marker: (strong_end))))

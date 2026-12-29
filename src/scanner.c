@@ -628,6 +628,8 @@ enum {
   // is always `INLINE_BRACED`, so the wire keeps these two bits instead.
   INLINE_NO_ANGLE_CLOSE = 1 << 1,
   INLINE_LATE_ANGLE_CLOSE = 1 << 2,
+  // Both: the payload may hide its closer, so no read may leave a note.
+  INLINE_ANGLE_UNKNOWN = INLINE_NO_ANGLE_CLOSE | INLINE_LATE_ANGLE_CLOSE,
 };
 // A `<` in an extension reads this far for its `>` before it asks those bits.
 #define ANGLE_REACH 128
@@ -14953,14 +14955,14 @@ static bool extension_closes_at_end(Scanner *s, TSLexer *lexer) {
   return passed_extension_close(s, lexer, extension);
 }
 
-// Code, a brace, a comment or a destination in the text before `end` may take the
-// extension's closer, which then stays open behind it. So may a range gap.
+// Code, a brace, a comment or a destination may take the extension's closer at
+// `end`, which then stays open behind it. So may a gap between included ranges.
 static bool closer_may_be_hidden(const BracketProbe *probe, uint32_t end) {
   const BracketProbeCharacter *text = probe->characters.contents;
-  for (uint32_t i = 0; i <= end && i < probe->characters.size; ++i) {
-    int32_t c = text[i].character;
-    if (text[i].range_start) return true;
-    if (i < end && (c == '`' || c == '{' || c == '%' || (c == '(' && i && text[i - 1].character == ']'))) return true;
+  for (uint32_t i = 0; i <= end; ++i) {
+    int32_t c = text[i].character, previous = i ? text[i - 1].character : 0;
+    if (text[i].range_start || c == '`' || c == '{' || (c == '%' && previous == '%') || (c == '(' && previous == ']'))
+      return true;
   }
   return false;
 }
@@ -14968,26 +14970,27 @@ static bool closer_may_be_hidden(const BracketProbe *probe, uint32_t end) {
 // Does a `>` stand ahead on this line, before the extension's closer? Notes on
 // the extension where a long read found none.
 static bool angle_closes_ahead(Scanner *s, TSLexer *host, Inline *extension) {
-  if (extension->flags & INLINE_NO_ANGLE_CLOSE) return false;
+  uint8_t angle = extension->flags & INLINE_ANGLE_UNKNOWN;
+  if (angle == INLINE_NO_ANGLE_CLOSE) return false;
+  bool closed = false, noted = has_closer_note(extension);
   BracketProbe probe = bracket_probe_new(s, host);
   probe.extension_cut = probe.cell_tail = false;
-  TSLexer *lexer = &probe.lexer;
-  bool closed = false, noted = has_closer_note(extension);
+  // Without the note nothing is read twice, so the host reads on by itself.
+  TSLexer *lexer = noted ? &probe.lexer : host;
+  uint32_t read = 0;
   while (!lexer->eof(lexer) && !at_line_end(lexer)) {
-    closed = lexer->lookahead == '>' ||
-             ((extension->flags & INLINE_LATE_ANGLE_CLOSE) && probe.position >= ANGLE_REACH);
+    int32_t c = lexer->lookahead;
+    closed = c == '>' || (angle == INLINE_LATE_ANGLE_CLOSE && read >= ANGLE_REACH);
     if (closed) break;
-    bool bracket = lexer->lookahead == ']';
-    // Without the note the host stands on the `]`, as no text is read twice.
-    if (bracket && !noted && extension_closes_here(s, host)) break;
+    if (!noted && c == ']' && extension_closes_here(s, host)) break;
     advance(s, lexer);
-    if (!bracket || !noted) continue;
+    ++read;
+    if (!noted || c != ']') continue;
     uint32_t behind = probe.position;
     if (passed_extension_close(s, lexer, extension)) break;
     bracket_probe_rewind(&probe, behind);
   }
-  if (!closed && !at_line_end(lexer) && probe.position >= ANGLE_REACH && (noted || !extension->literal_closes) &&
-      !closer_may_be_hidden(&probe, probe.position))
+  if (!closed && !angle && !at_line_end(lexer) && read >= ANGLE_REACH && (noted || !extension->literal_closes))
     extension->flags |= INLINE_NO_ANGLE_CLOSE;
   array_delete(&probe.characters);
   return closed;
@@ -17040,8 +17043,7 @@ static bool extension_payload_close(Scanner *s, TSLexer *host, uint32_t *remaini
     const BracketProbeCharacter *text = probe.characters.contents;
     uint32_t behind_angle = closer;
     while (behind_angle && text[behind_angle - 1].character != '>') --behind_angle;
-    // Behind a gap between included ranges later columns depend on each read.
-    if (closer_may_be_hidden(&probe, closer)) *angle = 0;
+    if (closer_may_be_hidden(&probe, closer)) *angle = INLINE_ANGLE_UNKNOWN;
     else if (!behind_angle) *angle = INLINE_NO_ANGLE_CLOSE;
     else if (closer - behind_angle < ANGLE_REACH && text[closer].row_first_line) *angle = INLINE_LATE_ANGLE_CLOSE;
     if (closer != first_raw) {
@@ -17695,14 +17697,21 @@ static bool no_mark_closes(const BracketProbe *probe, char bare) {
   return true;
 }
 
+static const char BARE_CLOSER_MARKERS[] = "*/_~=^,+-";
+
 // A closer probe skipped only code spans, or only bracket pairs with their
 // tails, in this text: an opener behind the first one, a pair's own scope aside,
 // reads on to the same closer.
-static bool probe_skips_plainly(const BracketProbe *probe) {
+static bool probe_skips_plainly(const BracketProbe *probe, char bare) {
   bool ticks = false, brackets = false, in_pair = false;
   for (uint32_t i = 0; i < probe->characters.size; ++i) {
     int32_t c = probe->characters.contents[i].character;
     if (c > 0 && c < 0x80 && strchr("<{\\%|$\"'^!:", c)) return false;
+    if (in_pair && c > 0 && c < 0x80 && strchr(BARE_CLOSER_MARKERS, c)) return false;
+    // A mark inside a word stops a later opener's read.
+    if (c == bare && (bare == '*' || bare == '/') && i && i + 1 < probe->characters.size &&
+        carve_is_word(probe->characters.contents[i - 1].character) &&
+        carve_is_word(probe->characters.contents[i + 1].character)) return false;
     ticks = ticks || c == '`';
     brackets = brackets || c == '[';
     // `noted_closer_outside` counts on flat pairs.
@@ -17740,7 +17749,7 @@ static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char b
   bool closer = probe_bare_closer_skips_brackets(s, &probe, bare, combined_literal);
   if (last_on_line)
     *last_on_line = closer && !s->probe_crossed_line &&
-                    (!s->probe_skipped_opaque || (probe.characters.size > LONG_MARK_PROBE && probe_skips_plainly(&probe))) &&
+                    (!s->probe_skipped_opaque || (probe.characters.size > LONG_MARK_PROBE && probe_skips_plainly(&probe, bare))) &&
                     closer_last_on_line(s, &probe.lexer, bare);
   bool read_all = true;
   if (!closer && s->probe_reached_end && probe.extension_cut) {
@@ -17780,8 +17789,6 @@ static bool bare_closer_skips_brackets(Scanner *s, TSLexer *lexer, char bare,
   s->probe_far_closer = false;
   return closer;
 }
-
-static const char BARE_CLOSER_MARKERS[] = "*/_~=^,+-";
 
 // What a closer probe's answer depends on besides the text ahead: the inline
 // scope it starts in and the paragraph's block context.
