@@ -18506,7 +18506,7 @@ static bool link_label_ahead(Scanner *s, TSLexer *lexer);
 #define LENT_TAIL_KEEP 64
 #define LENT_TAIL_NEAR 1024
 // What a `(` ahead takes off that distance: a run of them has no destination.
-#define LENT_TAIL_PAREN 512
+#define LENT_TAIL_PAREN 128
 #define LEND_WAIT_MAX 256
 
 // Looks for that next destination. A `]` without a `[` opens none, nor does a note's.
@@ -18552,20 +18552,26 @@ static LentTail read_lent_tail(Scanner *s, TSLexer *lexer, bool lent, uint32_t *
   bool closes = false, ends = false;
   // The backticks of the run at hand, and of the one that opened a code span.
   uint32_t ticks = 0, code = 0;
+  bool cell = lexer->advance == bracket_probe_advance && ((BracketProbe *)lexer)->cell_tail;
   // An autolink may follow, and a `(` in it asks nothing.
   bool angle = false;
   *widest = 0;
   while (!closes && !(lent && read >= LENT_TAIL_KEEP)) {
     int32_t c = lexer->lookahead;
-    // Input, cell and payload end at a NUL or a `|`, and the call is not cheap.
-    ends = at_line_end(lexer) || is_destination_space(c) || ((!c || c == '|') && lexer->eof(lexer));
-    if (ends || (!next.near && !next_tail_step(&next, c) && !next.near)) break;
-    if (c == '`') {
-      ++ticks;
-    } else if (ticks) {
+    if (c != '`' && ticks) {
       code = !code ? ticks : code == ticks ? 0 : code;
       ticks = 0;
     }
+    // Whether a cell ends here asks for the column, which rereads the line. With
+    // no destination before the `|` there is nothing to lend either way.
+    if (c == '|' && cell && !next.near && previous != '\\' && !code) {
+      ends = true;
+      break;
+    }
+    // Input, cell and payload end at a NUL or a `|`, and the call is not cheap.
+    ends = at_line_end(lexer) || is_destination_space(c) || ((!c || c == '|') && lexer->eof(lexer));
+    if (ends || (!next.near && !next_tail_step(&next, c) && !next.near)) break;
+    if (c == '`') ++ticks;
     if (c == '<') angle = true;
     if (c == '(') {
       parens += !code && !angle;

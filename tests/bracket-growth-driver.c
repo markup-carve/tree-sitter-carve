@@ -162,6 +162,8 @@ static const Shape SHAPES[] = {
     {"unclosed destinations behind attributed spans in an extension in a cell (#866)", "| :x[", "[a]{.b}[a](", "] |\n"},
     {"stars and unclosed destinations in a braced span (#866)", "{*", "*a [b](", " x**}\n"},
     {"unclosed destinations before a quote in a cell (#866)", "| ", "[a](", " \"x\" |\n"},
+    {"autolinks with two ( in unclosed destinations (#866)", "", "[a][](<a:((>", "\n"},
+    {"cells of two ( (#866)", "| ", "((|", " |\n"},
     {"one near destination before far ones (#866)", "[a][](",
      "[a][]("
      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
