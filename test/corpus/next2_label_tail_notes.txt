@@ -290,3 +290,33 @@ Word star behind a destination longer than a short probe
       begin_marker: (strong_begin)
       content: (content)
       end_marker: (strong_end))))
+
+================================================================================
+Stars and literal brackets in an extension keep their pairs
+================================================================================
+
+:x[*[]*[*a]*[*a]*[*a]a]*[*a]*[*a]*[*
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      content: (content
+        (strong
+          begin_marker: (strong_begin)
+          content: (content)
+          end_marker: (strong_end))
+        (strong
+          begin_marker: (strong_begin)
+          content: (content)
+          end_marker: (strong_end))))
+    (strong
+      begin_marker: (strong_begin)
+      content: (content)
+      end_marker: (strong_end))
+    (strong
+      begin_marker: (strong_begin)
+      content: (content)
+      end_marker: (strong_end))))
