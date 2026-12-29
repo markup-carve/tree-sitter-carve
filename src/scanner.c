@@ -18361,7 +18361,8 @@ static bool link_label_ahead(Scanner *s, TSLexer *lexer);
 // of its `(` reads the destination for the note alone, where one more opens behind
 // a bracket pair within `LENT_TAIL_NEAR` characters and this one runs on for
 // `LENT_TAIL_TAKE`. A lent note goes where the destination ends within
-// `LENT_TAIL_KEEP`.
+// `LENT_TAIL_KEEP`. There is none before a `)`: where a destination may close, the
+// note would keep versions apart that have to merge, and change the tree.
 #define LENT_TAIL_TAKE 1024
 #define LENT_TAIL_KEEP 64
 #define LENT_TAIL_NEAR 1024
@@ -18412,6 +18413,11 @@ static void lend_cut_tail_note(Scanner *s, BracketProbe *probe) {
     if (link_tail_ends_within(s, probe, 0, LENT_TAIL_TAKE)) break;
     scan_inline_link_tail(s, &probe->lexer, 0, NULL, NULL);
     if (!(cut ? cut_tail_holds(s, cut) : s->link_tail_note)) break;
+    if (cut ? s->cut_tail_span : s->link_tail_span) {
+      if (cut) s->cut_tail_note = 0;
+      else s->link_tail_note = false;
+      break;
+    }
     *(cut ? &s->cut_tail_lent : &s->link_tail_lent) = true;
   }
 }
@@ -18428,49 +18434,37 @@ static bool link_tail_near(Scanner *s, BracketProbe *probe) {
 
 // The same without a probe: reads the line once, from the host.
 static void lend_line_tail_note(Scanner *s, TSLexer *lexer) {
-  bool escaped = false, lent = s->link_tail_note;
+  bool lent = s->link_tail_note, escaped = false;
   NextTail next = next_tail_new();
-  int32_t previous = 0;
-  uint32_t read = 0, widest = 0;
-  Array(uint32_t) open;
-  array_init(&open);
-  while (!lexer->eof(lexer) && !at_line_end(lexer) && !is_destination_space(lexer->lookahead)) {
+  uint32_t read = 0;
+  for (; !lexer->eof(lexer) && !at_line_end(lexer) && !is_destination_space(lexer->lookahead); ++read) {
     int32_t c = lexer->lookahead;
     if (!next.near && !next_tail_step(&next, c) && !next.near) break;
     if (lent && read >= LENT_TAIL_KEEP) break;
-    if (c == '(' && !escaped) {
-      array_push(&open, read);
-    } else if (c == ')' && !escaped) {
-      if (!open.size) break;
-      uint32_t at = array_pop(&open);
-      if (read - at > widest) widest = read - at;
-    }
+    if (c == ')' && !escaped) break;
     escaped = c == '\\' && !escaped;
     advance(s, lexer);
-    ++read;
   }
-  array_delete(&open);
   if (lent) {
     if (next.near && read < LENT_TAIL_KEEP) drop_lent_tails(s);
     return;
   }
   bool at_space = is_destination_space(lexer->lookahead);
-  if (read < LENT_TAIL_TAKE || widest >= UINT32_C(1) << 26 ||
-      !(at_space || at_line_end(lexer) || lexer->eof(lexer))) return;
+  if (read < LENT_TAIL_TAKE || !(at_space || at_line_end(lexer) || lexer->eof(lexer))) return;
   bool ended_at_eof = !at_line_end(lexer);
   // Behind a space a title may close this destination, and a later one is not
   // the last.
   if (at_space) {
     advance(s, lexer);
     if (lexer->lookahead == '"' || lexer->lookahead == '\'') return;
-    for (previous = 0; !lexer->eof(lexer) && !at_line_end(lexer); advance(s, lexer)) {
-      if (previous == ']' && lexer->lookahead == '(') return;
+    for (int32_t previous = 0; !lexer->eof(lexer) && !at_line_end(lexer); advance(s, lexer)) {
+      if (lexer->lookahead == ')' || (previous == ']' && lexer->lookahead == '(')) return;
       previous = lexer->lookahead;
     }
   }
   s->link_tail_note = s->link_tail_lent = true;
   s->link_tail_eof = ended_at_eof;
-  s->link_tail_span = widest;
+  s->link_tail_span = 0;
 }
 
 static void lend_tail_note(Scanner *s, TSLexer *lexer) {
