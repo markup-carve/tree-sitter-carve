@@ -17709,6 +17709,26 @@ static bool no_mark_closes(const BracketProbe *probe, char bare) {
 
 static const char BARE_CLOSER_MARKERS[] = "*/_~=^,+-";
 
+static bool is_bare_closer_marker(int32_t c) {
+  switch (c) {
+  case '*': case '/': case '_': case '~': case '=': case '^': case ',': case '+': case '-':
+    return true;
+  default:
+    return false;
+  }
+}
+
+// Characters that can hide a closer or a bracket from a probe.
+static bool opens_opaque(int32_t c) {
+  switch (c) {
+  case '<': case '{': case '\\': case '%': case '|': case '$': case '"': case '\'': case '^':
+  case '!': case ':':
+    return true;
+  default:
+    return false;
+  }
+}
+
 // A closer probe skipped only code spans, or only bracket pairs with their
 // tails, in this text: an opener behind the first one, a pair's own scope aside,
 // reads on to the same closer.
@@ -17716,8 +17736,7 @@ static bool probe_skips_plainly(const BracketProbe *probe, char bare) {
   bool ticks = false, brackets = false, in_pair = false;
   for (uint32_t i = 0; i < probe->characters.size; ++i) {
     int32_t c = probe->characters.contents[i].character;
-    if (c > 0 && c < 0x80 && strchr("<{\\%|$\"'^!:", c)) return false;
-    if (in_pair && c > 0 && c < 0x80 && strchr(BARE_CLOSER_MARKERS, c)) return false;
+    if (opens_opaque(c) || (in_pair && is_bare_closer_marker(c))) return false;
     // A mark inside a word stops a later opener's read.
     if (c == bare && (bare == '*' || bare == '/') && i && i + 1 < probe->characters.size &&
         carve_is_word(probe->characters.contents[i - 1].character) &&
@@ -17740,7 +17759,7 @@ static bool noted_closer_outside(Scanner *s, BracketProbe *probe, char bare) {
   while (probe->position - start <= LONG_MARK_PROBE && !lexer->eof(lexer) && !at_line_end(lexer)) {
     int32_t c = lexer->lookahead;
     if (c == '[') return true;
-    if (c == bare || (c > 0 && c < 0x80 && strchr("]<{\\%|`", c))) break;
+    if (c == bare || c == ']' || c == '<' || c == '{' || c == '\\' || c == '%' || c == '|' || c == '`') break;
     advance(s, lexer);
   }
   bracket_probe_rewind(probe, start);
