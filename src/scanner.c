@@ -14953,6 +14953,18 @@ static bool extension_closes_at_end(Scanner *s, TSLexer *lexer) {
   return passed_extension_close(s, lexer, extension);
 }
 
+// Code, a brace, a comment or a destination in the text before `end` may take the
+// extension's closer, which then stays open behind it. So may a range gap.
+static bool closer_may_be_hidden(const BracketProbe *probe, uint32_t end) {
+  const BracketProbeCharacter *text = probe->characters.contents;
+  for (uint32_t i = 0; i <= end && i < probe->characters.size; ++i) {
+    int32_t c = text[i].character;
+    if (text[i].range_start) return true;
+    if (i < end && (c == '`' || c == '{' || c == '%' || (c == '(' && i && text[i - 1].character == ']'))) return true;
+  }
+  return false;
+}
+
 // Does a `>` stand ahead on this line, before the extension's closer? Notes on
 // the extension where a long read found none.
 static bool angle_closes_ahead(Scanner *s, TSLexer *host, Inline *extension) {
@@ -14974,7 +14986,8 @@ static bool angle_closes_ahead(Scanner *s, TSLexer *host, Inline *extension) {
     if (passed_extension_close(s, lexer, extension)) break;
     bracket_probe_rewind(&probe, behind);
   }
-  if (!closed && !at_line_end(lexer) && probe.position >= ANGLE_REACH && (noted || !extension->literal_closes))
+  if (!closed && !at_line_end(lexer) && probe.position >= ANGLE_REACH && (noted || !extension->literal_closes) &&
+      !closer_may_be_hidden(&probe, probe.position))
     extension->flags |= INLINE_NO_ANGLE_CLOSE;
   array_delete(&probe.characters);
   return closed;
@@ -16926,8 +16939,9 @@ static bool open_span_holds_pipe(const Scanner *s, bool brackets) {
 }
 
 // The `|` behind the probed text ends the cell: nothing in the text, and
-// nothing open around it, can hold a `|` of its own.
-static bool cell_ends_at_pipe(Scanner *s, const BracketProbe *probe) {
+// nothing open around it, can hold a `|` of its own. `labels`: closed labels
+// and extension payloads are read too.
+static bool cell_ends_at_pipe(Scanner *s, const BracketProbe *probe, bool labels) {
   if (open_span_holds_pipe(s, false)) return false;
   const BracketProbeCharacter *text = probe->characters.contents;
   // A label or an extension payload holds a `|` until its `]`.
@@ -16944,7 +16958,7 @@ static bool cell_ends_at_pipe(Scanner *s, const BracketProbe *probe) {
     if (c == '^' && previous == '[') return false;
     if (c == '\'' && !carve_is_word(previous)) return false;
   }
-  return !in_name && !holds_pipe && (label || !open_span_holds_pipe(s, true));
+  return !in_name && !holds_pipe && (label ? labels : !open_span_holds_pipe(s, true));
 }
 
 // Extension payloads close at the `]` at bracket depth zero, or at the first
@@ -17027,9 +17041,7 @@ static bool extension_payload_close(Scanner *s, TSLexer *host, uint32_t *remaini
     uint32_t behind_angle = closer;
     while (behind_angle && text[behind_angle - 1].character != '>') --behind_angle;
     // Behind a gap between included ranges later columns depend on each read.
-    bool gap = false;
-    for (uint32_t i = 0; i <= closer && !gap; ++i) gap = text[i].range_start;
-    if (gap) *angle = 0;
+    if (closer_may_be_hidden(&probe, closer)) *angle = 0;
     else if (!behind_angle) *angle = INLINE_NO_ANGLE_CLOSE;
     else if (closer - behind_angle < ANGLE_REACH && text[closer].row_first_line) *angle = INLINE_LATE_ANGLE_CLOSE;
     if (closer != first_raw) {
@@ -17744,7 +17756,7 @@ static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char b
   }
   s->probe_far_closer = !closer && s->probe_word_mark &&
                         !mark_closes_within(&probe, bare, s->probe_word_mark_at + WORD_MARK_REACH);
-  s->probe_hides_pipe = find_block(s, TABLE_ROW) && !cell_ends_at_pipe(s, &probe);
+  s->probe_hides_pipe = find_block(s, TABLE_ROW) && !cell_ends_at_pipe(s, &probe, false);
   s->probe_line_comment = probe_comment_between(&probe, 0, probe.characters.size);
   s->probe_unclosable = !closer && s->probe_reached_end && read_all && probe.characters.size > LONG_MARK_PROBE &&
                         no_mark_closes(&probe, bare);
@@ -18116,7 +18128,7 @@ static bool probe_scan_inline_link_tail(Scanner *s, TSLexer *lexer, char bare, b
     bool noted = cut ? cut_tail_holds(s, cut) && !s->cut_tail_lent : s->link_tail_note && !s->link_tail_lent;
     if (read > SHORT_LINK_TAIL && widest < UINT32_C(1) << 26 && on_line && !covered && !noted && first_link_tail(reader, start) &&
         (!at_space || last_link_tail(s, reader)) &&
-        (!(cut & LINK_TAIL_IN_CELL) || cell_ends_at_pipe(s, reader))) {
+        (!(cut & LINK_TAIL_IN_CELL) || cell_ends_at_pipe(s, reader, true))) {
       if (cut) {
         s->cut_tail_note = cut;
         s->cut_tail_lent = false;
