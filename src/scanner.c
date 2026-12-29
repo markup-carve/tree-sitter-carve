@@ -17738,17 +17738,38 @@ static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, ch
   return true;
 }
 
-// After a found closer: true when it cannot open (whitespace follows, or a word
-// stands before it and a `]` behind) and the rest of its line holds no `bare`
+static bool is_bare_closer_marker(int32_t c) {
+  switch (c) {
+  case '*': case '/': case '_': case '~': case '=': case '^': case ',': case '+': case '-':
+    return true;
+  default:
+    return false;
+  }
+}
+
+// A word stands before the closer the probe is behind, and the `]` or `*}` of the
+// span around it follows: it cannot open.
+static bool closer_ends_enclosing(Scanner *s, BracketProbe *probe, char bare) {
+  uint32_t at = probe->position;
+  const BracketProbeCharacter *behind = probe->characters.contents + at;
+  if (at < 2 || behind[-1].character != bare || !carve_is_word(behind[-2].character)) return false;
+  if (behind->character == ']') return true;
+  if (behind->character == bare || !is_bare_closer_marker(behind->character)) return false;
+  advance(s, &probe->lexer);
+  bool braced = probe->lexer.lookahead == '}';
+  bracket_probe_rewind(probe, at);
+  return braced;
+}
+
+// After a found closer: true when it cannot open (whitespace follows, or the end
+// of the span around it) and the rest of its line holds no `bare`
 // and nothing the closer probe would treat as opaque, so no opener of the kind
 // at or after it exists on the line.
 static bool closer_last_on_line(Scanner *s, BracketProbe *probe, char bare) {
   TSLexer *lexer = &probe->lexer;
-  const BracketProbeCharacter *behind = probe->characters.contents + probe->position;
-  bool in_brackets = behind->character == ']' && probe->position > 1 && behind[-1].character == bare &&
-                     carve_is_word(behind[-2].character);
-  if (behind->character == ']' && !in_brackets) return false;
-  if (!in_brackets && lexer->lookahead != ' ' && lexer->lookahead != '\t' && !at_line_end(lexer) &&
+  bool ends_enclosing = closer_ends_enclosing(s, probe, bare);
+  if (probe->characters.contents[probe->position].character == ']' && !ends_enclosing) return false;
+  if (!ends_enclosing && lexer->lookahead != ' ' && lexer->lookahead != '\t' && !at_line_end(lexer) &&
       !lexer->eof(lexer)) return false;
   bool in_row = find_block(s, TABLE_ROW) != NULL;
   // An extension may stay open behind its closer, and the note with it.
