@@ -14,7 +14,7 @@
   "types": "bindings/node",
   "scripts": {
     "generate": "tree-sitter generate --abi 14",
-    "test": "tree-sitter test && node scripts/metadata-query.mjs && node scripts/parser-size.mjs && node scripts/operator-runs.mjs",
+    "test": "tree-sitter test && node scripts/metadata-query.mjs && node scripts/parser-size.mjs && node scripts/operator-runs.mjs && node scripts/extension-angles.mjs",
     "test:parser-warnings": "node scripts/parser-warnings.mjs",
     "format": "prettier --write grammar.js",
     "check-formatted": "prettier --check grammar.js",
