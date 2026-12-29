@@ -1,0 +1,292 @@
+================================================================================
+Angle pair behind a hidden extension closer in a longer payload
+================================================================================
+
+:x[a `]` b] <c> <d>
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      content: (content))))
+
+================================================================================
+Unclosed destinations behind link labels
+================================================================================
+
+[a][a]([a][a]([a][a](
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (full_reference_link
+      text: (link_text)
+      label: (link_label))
+    (full_reference_link
+      text: (link_text)
+      label: (link_label))
+    (full_reference_link
+      text: (link_text)
+      label: (link_label))))
+
+================================================================================
+Unclosed destinations behind link labels in a cell
+================================================================================
+
+| [a][a]([a][a]( |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (full_reference_link
+          text: (link_text)
+          label: (link_label))
+        (full_reference_link
+          text: (link_text)
+          label: (link_label))))))
+
+================================================================================
+Unclosed destinations behind an extension name in a cell
+================================================================================
+
+| :x[a][a](:x[a][a]( |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (extension_inline
+          (extension_marker_begin)
+          content: (content))
+        (extension_inline
+          (extension_marker_begin)
+          content: (content))))))
+
+================================================================================
+Highlight marks and unclosed destinations before one closer
+================================================================================
+
+=a [b](=a [b]( x=
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))
+
+================================================================================
+Combined marks before one far closer
+================================================================================
+
+/*a /*a x*/
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (bold_italic
+      begin_marker: (bold_italic_begin)
+      content: (content)
+      end_marker: (bold_italic_end))))
+
+================================================================================
+Labels and one mark in a long cell
+================================================================================
+
+|::x[a][a](=a [b](x[a][a](((:x[a][a](::x[a][a](:x[a][a](::x[a][a](:x[a][a](::x[a][a](:x[a][a](::x[a][a](:x[a][a](::x[a][a](:x[a][a](::x[a]]|
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (full_reference_link
+          text: (link_text
+            (full_reference_link
+              text: (link_text
+                (full_reference_link
+                  text: (link_text)
+                  label: (link_label))
+                (extension_inline
+                  (extension_marker_begin)
+                  content: (content))
+                (full_reference_link
+                  text: (link_text)
+                  label: (link_label))
+                (extension_inline
+                  (extension_marker_begin)
+                  content: (content))
+                (full_reference_link
+                  text: (link_text)
+                  label: (link_label))
+                (extension_inline
+                  (extension_marker_begin)
+                  content: (content))
+                (full_reference_link
+                  text: (link_text)
+                  label: (link_label))
+                (extension_inline
+                  (extension_marker_begin)
+                  content: (content)))
+              label: (link_label))
+            (extension_inline
+              (extension_marker_begin)
+              content: (content)))
+          label: (link_label))
+        (extension_inline
+          (extension_marker_begin)
+          content: (content))))))
+
+================================================================================
+Labels behind an attribute in a long line
+================================================================================
+
+[(]([]{}[a]((u)[a][[a]{.b}[a](](u)[a][[a]{.b}[a](](u)[a][[a]{.b}[a](](u)[a][[a]{.b}[a](](u)[a][[a]{.b}[a](](u)[a][[a]{.b}[a](](u)[a][ x*[a][
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_link
+      text: (link_text
+        (span
+          attribute: (inline_attribute))
+        (inline_link
+          text: (link_text
+            (inline_link
+              text: (link_text
+                (span
+                  content: (content)
+                  attribute: (inline_attribute
+                    (args
+                      (class)))))
+              destination: (inline_link_destination))
+            (inline_link
+              text: (link_text
+                (span
+                  content: (content)
+                  attribute: (inline_attribute
+                    (args
+                      (class)))))
+              destination: (inline_link_destination))
+            (inline_link
+              text: (link_text
+                (span
+                  content: (content)
+                  attribute: (inline_attribute
+                    (args
+                      (class)))))
+              destination: (inline_link_destination))
+            (inline_link
+              text: (link_text
+                (span
+                  content: (content)
+                  attribute: (inline_attribute
+                    (args
+                      (class)))))
+              destination: (inline_link_destination))
+            (full_reference_link
+              text: (link_text)
+              label: (link_label)))
+          destination: (inline_link_destination))
+        (full_reference_link
+          text: (link_text)
+          label: (link_label)))
+      destination: (inline_link_destination))
+    (full_reference_link
+      text: (link_text)
+      label: (link_label))))
+
+================================================================================
+Labels behind extensions in a long cell
+================================================================================
+
+|[(][}[][a]({^n]:x[a][a](][[a]{.b}[^n]:x[a][a](][[a]{.b}[^n]:x[a][a](][[a]{.b}[^n]:x[a][a](][[a]{.b}[^n]:x[a][a](][[a]{.b}[^n]:x[a][a](][[a|
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (full_reference_link
+          text: (link_text)
+          label: (link_label))
+        (extension_inline
+          (extension_marker_begin)
+          content: (content))
+        (full_reference_link
+          text: (link_text
+            (span
+              content: (content)
+              attribute: (inline_attribute
+                (args
+                  (class))))
+            (footnote_reference
+              (footnote_marker_begin)
+              (reference_label)
+              (footnote_marker_end))
+            (extension_inline
+              (extension_marker_begin)
+              content: (content))
+            (full_reference_link
+              text: (link_text)
+              label: (link_label))
+            (footnote_reference
+              (footnote_marker_begin)
+              (reference_label)
+              (footnote_marker_end))
+            (extension_inline
+              (extension_marker_begin)
+              content: (content))
+            (full_reference_link
+              text: (link_text)
+              label: (link_label))
+            (footnote_reference
+              (footnote_marker_begin)
+              (reference_label)
+              (footnote_marker_end))
+            (extension_inline
+              (extension_marker_begin)
+              content: (content))
+            (full_reference_link
+              text: (link_text)
+              label: (link_label))
+            (footnote_reference
+              (footnote_marker_begin)
+              (reference_label)
+              (footnote_marker_end))
+            (extension_inline
+              (extension_marker_begin)
+              content: (content)))
+          label: (link_label))
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end))
+        (extension_inline
+          (extension_marker_begin)
+          content: (content))))))
+
+================================================================================
+Word star behind a destination longer than a short probe
+================================================================================
+
+*a[txt*](qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq-*a*b x*
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      begin_marker: (strong_begin)
+      content: (content)
+      end_marker: (strong_end))))
