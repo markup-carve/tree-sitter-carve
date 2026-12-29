@@ -967,6 +967,12 @@ typedef struct {
   bool note_here;
   // Counts the parses this scanner has started; see `NOTE_NEXT_TOKEN`.
   uint16_t parse_generation;
+  // How many of the next `(` on this line lend no note (`lend_tail_note`), and
+  // how many the last read that left none skipped. A saving only: not serialized.
+  uint8_t lend_wait;
+  uint8_t lend_skipped;
+  // `line_ends_soon` found this line's end. Not serialized either.
+  bool line_end_near;
   bool note_written;
   // The serialized state this scan call started from.
   unsigned entry_length;
@@ -1386,6 +1392,13 @@ static void mark_end(Scanner *s, TSLexer *lexer) {
 }
 
 static void resolve_deferred_column(Scanner *s, TSLexer *host);
+
+// What reads on a line saved for its later tokens ends with the line.
+static void forget_line_reads(Scanner *s) {
+  // Few lines hold more parentheses than these, and need no note.
+  s->lend_wait = s->lend_skipped = 3;
+  s->line_end_near = false;
+}
 
 static void advance(Scanner *s, TSLexer *lexer) {
   int32_t current = lexer->lookahead;
@@ -18126,11 +18139,11 @@ static bool link_tail_ends_within(Scanner *s, BracketProbe *reader, uint32_t sta
 
 // The next destination is short, or close to it.
 static bool line_ends_soon(Scanner *s, TSLexer *lexer) {
-  for (unsigned i = 0; i < 2 * LONG_PAIRED_TAIL; ++i) {
-    if (lexer->eof(lexer) || at_line_end(lexer)) return true;
-    advance(s, lexer);
+  for (unsigned i = 0; i < 2 * LONG_PAIRED_TAIL && !s->line_end_near; ++i) {
+    if (lexer->eof(lexer) || at_line_end(lexer)) s->line_end_near = true;
+    else advance(s, lexer);
   }
-  return false;
+  return s->line_end_near;
 }
 
 static void drop_lent_tails(Scanner *s) {
@@ -18507,7 +18520,16 @@ static void lend_line_tail_note(Scanner *s, TSLexer *lexer) {
   s->link_tail_span = 0;
 }
 
+// Near a line's end no read leaves a note, so each that leaves none doubles the
+// number of parentheses up to the next one.
+#define LEND_WAIT_MAX 31
+
 static void lend_tail_note(Scanner *s, TSLexer *lexer) {
+  bool noted = s->link_tail_note || s->cut_tail_note;
+  if (!noted && s->lend_wait) {
+    --s->lend_wait;
+    return;
+  }
   uint32_t base = s->col_base;
   if (!find_block(s, TABLE_ROW) && !find_inline(s, EXTENSION)) {
     lend_line_tail_note(s, lexer);
@@ -18520,6 +18542,9 @@ static void lend_tail_note(Scanner *s, TSLexer *lexer) {
     s->link_tail_open_first = open_first;
   }
   s->col_base = base;
+  if (noted || s->link_tail_note || s->cut_tail_note) s->lend_skipped = 0;
+  else if (s->lend_skipped < LEND_WAIT_MAX) s->lend_skipped = (uint8_t)(2 * s->lend_skipped + 1);
+  s->lend_wait = s->lend_skipped;
 }
 
 static bool probe_square_bracket_lookahead_states(Scanner *s, BracketProbe *probe,
@@ -21024,6 +21049,7 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
       s->cut_tail_note = 0;
     }
     if (crossed || lexer->result_symbol == NEWLINE_INLINE) {
+      forget_line_reads(s);
       s->link_tail_note = s->link_tail_open_line = s->link_tail_open_first = false;
       s->cut_tail_note = 0;
       s->unclosable_kinds &= (uint16_t)~NO_ROW_NOTES;
@@ -23665,6 +23691,7 @@ void *tree_sitter_carve_external_scanner_create() {
   s->open_inline = ts_malloc(sizeof(Array(Inline *)));
   s->entry_length = 0;
   s->parse_generation = 0;
+  forget_line_reads(s);
   init(s);
   s->entry_initial = true;
   s->initial_mid_line = false;
@@ -23976,7 +24003,10 @@ void tree_sitter_carve_external_scanner_deserialize(void *payload, char *buffer,
   unsigned phantom_pairs = 0;
   if (length > sizeof(s->entry_state)) length = 0;
   if (buffer != s->entry_state && length) memcpy(s->entry_state, buffer, length);
-  if (!length) ++s->parse_generation;
+  if (!length) {
+    ++s->parse_generation;
+    forget_line_reads(s);
+  }
   s->entry_length = length;
   s->entry_initial = !length || (length == 1 && buffer[0] == INITIAL_MID_LINE);
   reset(s);
