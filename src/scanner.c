@@ -14979,6 +14979,12 @@ static bool extension_may_stay_open(Scanner *s) {
   return extension && (extension->flags & INLINE_ANGLE_UNKNOWN) == INLINE_ANGLE_UNKNOWN;
 }
 
+// Is a `[^label` or `][label` open behind `c`?
+static bool label_open_behind(bool open, int32_t previous, int32_t c) {
+  if (c == ']') return false;
+  return open || (c == '[' && previous == ']') || (c == '^' && previous == '[');
+}
+
 // Does a `>` stand ahead on this line, before the extension's closer? Notes on
 // the extension where a long read found none.
 static bool angle_closes_ahead(Scanner *s, TSLexer *host, Inline *extension) {
@@ -14990,8 +14996,13 @@ static bool angle_closes_ahead(Scanner *s, TSLexer *host, Inline *extension) {
   // Without the note nothing is read twice, so the host reads on by itself.
   TSLexer *lexer = noted ? &probe.lexer : host;
   uint32_t read = 0;
+  int32_t previous = 0;
+  // The internal lexer reads a label, and its line ends are not seen here.
+  bool in_label = false;
   while (!lexer->eof(lexer) && !at_line_end(lexer)) {
     int32_t c = lexer->lookahead;
+    in_label = label_open_behind(in_label, previous, c);
+    previous = c;
     closed = c == '>' || (angle == INLINE_LATE_ANGLE_CLOSE && read >= ANGLE_REACH);
     if (closed) break;
     if (!noted && c == ']' && extension_closes_here(s, host)) break;
@@ -15005,9 +15016,12 @@ static bool angle_closes_ahead(Scanner *s, TSLexer *host, Inline *extension) {
   bool certain = !angle && !at_line_end(lexer) && (noted || !extension->literal_closes);
   if (!closed && angle == INLINE_ANGLE_UNKNOWN && read >= ANGLE_REACH) {
     // Whichever `]` ends the extension, no `>` stands before it.
-    for (uint32_t left = read; left && !lexer->eof(lexer) && !at_line_end(lexer) && lexer->lookahead != '>'; --left)
+    for (uint32_t left = read; left && !lexer->eof(lexer) && !at_line_end(lexer) && lexer->lookahead != '>'; --left) {
+      in_label = label_open_behind(in_label, previous, lexer->lookahead);
+      previous = lexer->lookahead;
       advance(s, lexer);
-    certain = lexer->eof(lexer) || at_line_end(lexer);
+    }
+    certain = !in_label && (lexer->eof(lexer) || at_line_end(lexer));
   }
   if (!closed && certain && read >= ANGLE_REACH)
     extension->flags = (uint8_t)((extension->flags & ~INLINE_ANGLE_UNKNOWN) | INLINE_NO_ANGLE_CLOSE);
