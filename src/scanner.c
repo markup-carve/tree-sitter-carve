@@ -16978,6 +16978,15 @@ static bool open_span_holds_pipe(const Scanner *s, bool brackets) {
   return false;
 }
 
+// The characters of a `{.class}` or `{#id}` at `at`, zero for any other brace.
+static uint32_t plain_attribute_length(const BracketProbe *probe, uint32_t at) {
+  const BracketProbeCharacter *text = probe->characters.contents;
+  uint32_t size = probe->characters.size, end = at + 2;
+  if (end >= size || (text[at + 1].character != '.' && text[at + 1].character != '#')) return 0;
+  while (end < size && carve_is_alnum_ascii(text[end].character)) ++end;
+  return end > at + 2 && end < size && text[end].character == '}' ? end + 1 - at : 0;
+}
+
 // The `|` behind the probed text ends the cell: nothing in the text, and
 // nothing open around it, can hold a `|` of its own. `labels`: closed labels
 // and extension payloads are read too.
@@ -16988,6 +16997,11 @@ static bool cell_ends_at_pipe(Scanner *s, const BracketProbe *probe, bool labels
   bool in_name = false, holds_pipe = false, label = false;
   for (uint32_t i = 0; i < probe->characters.size; ++i) {
     int32_t c = text[i].character, previous = i ? text[i - 1].character : ' ';
+    uint32_t attribute = labels && c == '{' && previous == ']' && !holds_pipe ? plain_attribute_length(probe, i) : 0;
+    if (attribute) {
+      i += attribute - 1;
+      continue;
+    }
     if (c > 0 && c < 0x80 && strchr("`{}<$\\\"", c)) return false;
     if (c == '[' && (holds_pipe || previous == '^')) return false;
     if (in_name && !carve_is_word(c) && c != '[') return false;
@@ -18061,12 +18075,12 @@ static bool last_link_tail(Scanner *s, BracketProbe *reader) {
   return last;
 }
 
-static bool link_tail_is_short(Scanner *s, BracketProbe *reader, uint32_t start) {
+static bool link_tail_ends_within(Scanner *s, BracketProbe *reader, uint32_t start, uint32_t reach) {
   uint32_t at = reader->position;
   TSLexer *lexer = &reader->lexer;
-  while (reader->position < start + LONG_PAIRED_TAIL && !lexer->eof(lexer) && !at_line_end(lexer) &&
+  while (reader->position < start + reach && !lexer->eof(lexer) && !at_line_end(lexer) &&
          !is_destination_space(lexer->lookahead)) advance(s, lexer);
-  bool is_short = reader->position < start + LONG_PAIRED_TAIL;
+  bool is_short = reader->position < start + reach;
   bracket_probe_rewind(reader, at);
   return is_short;
 }
@@ -18091,7 +18105,7 @@ static void drop_lent_tails(Scanner *s) {
 static void own_tail_note(Scanner *s, BracketProbe *reader, uint32_t start, uint8_t cut) {
   bool *lent = cut ? &s->cut_tail_lent : &s->link_tail_lent;
   if (!*lent) return;
-  if (link_tail_is_short(s, reader, start)) {
+  if (link_tail_ends_within(s, reader, start, LONG_PAIRED_TAIL)) {
     drop_lent_tails(s);
   } else if (first_link_tail(reader, start) && !((cut & LINK_TAIL_IN_CELL) && open_span_holds_pipe(s, false))) {
     *lent = false;
@@ -18305,8 +18319,10 @@ static bool link_label_ahead(Scanner *s, TSLexer *lexer);
 
 // Reads the destination behind a label only for its note. The parse version that
 // takes the label never asks about it, and would leave each later one to a read
-// of its own. The probe stands on the label's `]`.
-static void lend_tail_note(Scanner *s, BracketProbe *probe) {
+// of its own. The probe stands on the label's `]`. A lent note already there goes
+// where the destination ends within `keep` characters.
+#define COLLAPSED_TAIL_KEEP 64
+static void lend_tail_note(Scanner *s, BracketProbe *probe, uint32_t keep) {
   if (s->host_crossed_line) return;
   uint32_t base = s->col_base;
   bool open_line = s->link_tail_open_line, open_first = s->link_tail_open_first;
@@ -18321,11 +18337,11 @@ static void lend_tail_note(Scanner *s, BracketProbe *probe) {
     probe->cell_tail = cell && !read;
     uint8_t cut = link_tail_cut(probe);
     if (cut ? cut_tail_holds(s, cut) : s->link_tail_note) {
-      if ((cut ? s->cut_tail_lent : s->link_tail_lent) && link_tail_is_short(s, probe, tail)) drop_lent_tails(s);
+      if ((cut ? s->cut_tail_lent : s->link_tail_lent) && link_tail_ends_within(s, probe, tail, keep)) drop_lent_tails(s);
       break;
     }
     bracket_probe_rewind(probe, tail);
-    if (link_tail_is_short(s, probe, tail)) break;
+    if (link_tail_ends_within(s, probe, tail, LONG_PAIRED_TAIL)) break;
     scan_inline_link_tail(s, &probe->lexer, 0, NULL, NULL);
     if (cut ? cut_tail_holds(s, cut) : s->link_tail_note)
       *(cut ? &s->cut_tail_lent : &s->link_tail_lent) = true;
@@ -18341,7 +18357,7 @@ static bool parse_link_label_start(Scanner *s, TSLexer *lexer) {
   mark_end(s, lexer);
   BracketProbe probe = bracket_probe_new(s, lexer);
   bool label = probe_link_label(s, &probe);
-  if (label) lend_tail_note(s, &probe);
+  if (label) lend_tail_note(s, &probe, LONG_PAIRED_TAIL);
   array_delete(&probe.characters);
   lexer->result_symbol = LINK_LABEL_START;
   return label;
@@ -18389,6 +18405,13 @@ static bool probe_square_bracket_lookahead_states(Scanner *s, BracketProbe *prob
     bool collapsed = lexer->lookahead == ']';
     bracket_probe_rewind(probe, label);
     s->col_base = base;
+    if (collapsed) {
+      // No token starts a collapsed label, so its destination is read here.
+      advance(s, lexer);
+      lend_tail_note(s, probe, COLLAPSED_TAIL_KEEP);
+      bracket_probe_rewind(probe, label);
+      s->col_base = base;
+    }
     s->bracket_label_follows = collapsed || link_label_ahead(s, lexer);
     bracket_probe_rewind(probe, label);
     s->col_base = base;
@@ -20807,12 +20830,14 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
       s->closer_ahead_kinds = 0;
       s->link_tail_open_line = s->link_tail_open_first = false;
       if (!note_token && !comment_token_on_one_line(s, emitted)) {
-        // An extension's tokens end no line, and the notes describe its text.
+        // An extension's tokens end no line, and the notes describe its text. Nor
+        // does the mark behind an attribute's `{`, which opens inside that text.
+        bool attribute = emitted == SPAN_ATTRIBUTE_MARK_BEGIN;
         bool extension = emitted == EXTENSION_CONTENT_BEGIN || emitted == EXTENSION_LITERAL_CHECK ||
-                         emitted == EXTENSION_END;
+                         emitted == EXTENSION_END || attribute;
         s->link_tail_lent = s->cut_tail_lent = true;
         if (!extension) s->link_tail_note = false;
-        if (!extension || s->cut_tail_note != LINK_TAIL_IN_CELL) s->cut_tail_note = 0;
+        if (!attribute && (!extension || s->cut_tail_note != LINK_TAIL_IN_CELL)) s->cut_tail_note = 0;
         if (!s->cut_tail_note && find_block(s, TABLE_ROW)) s->link_tail_note = false;
         if ((s->link_tail_note || s->cut_tail_note) && (!s->host_marked || line_ends_soon(s, lexer))) drop_lent_tails(s);
       }
