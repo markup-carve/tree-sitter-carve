@@ -14973,16 +14973,29 @@ static bool closer_may_be_hidden(const BracketProbe *probe, uint32_t end) {
   return false;
 }
 
-// The innermost extension may stay open behind its closer.
-static bool extension_may_stay_open(Scanner *s) {
-  const Inline *extension = find_inline(s, EXTENSION);
-  return extension && (extension->flags & INLINE_ANGLE_UNKNOWN) == INLINE_ANGLE_UNKNOWN;
-}
-
 // Is a `[^label` or `][label` open behind `c`?
 static bool label_open_behind(bool open, int32_t previous, int32_t c) {
   if (c == ']') return false;
   return open || (c == '[' && previous == ']') || (c == '^' && previous == '[');
+}
+
+// The line's last `>` ends at `angle`, before the closer and within `ANGLE_REACH`
+// of the line end: that holds wherever the extension closes.
+static bool line_ends_behind_angle(Scanner *s, BracketProbe *probe, uint32_t angle, uint32_t closer) {
+  TSLexer *lexer = &probe->lexer;
+  uint32_t base = s->col_base;
+  bracket_probe_rewind(probe, closer);
+  while (probe->position - angle < ANGLE_REACH && !lexer->eof(lexer) && !at_line_end(lexer) && lexer->lookahead != '>')
+    advance(s, lexer);
+  bool ends = (lexer->eof(lexer) || at_line_end(lexer)) && probe->characters.contents[probe->position].row_first_line;
+  bool in_label = false;
+  for (uint32_t i = 1; ends && i < probe->position; ++i) {
+    const BracketProbeCharacter *text = probe->characters.contents + i;
+    in_label = label_open_behind(in_label, text[-1].character, text->character);
+    ends = !text->range_start;
+  }
+  s->col_base = base;
+  return ends && !in_label;
 }
 
 // Does a `>` stand ahead on this line, before the extension's closer? Notes on
@@ -16978,13 +16991,16 @@ static bool open_span_holds_pipe(const Scanner *s, bool brackets) {
   return false;
 }
 
-// The characters of a `{.class}` or `{#id}` at `at`, zero for any other brace.
+// The characters of an attribute at `at` that quotes nothing, such as `{.class}`,
+// `{#id}` or `{key=value}`, zero for any other brace.
 static uint32_t plain_attribute_length(const BracketProbe *probe, uint32_t at) {
   const BracketProbeCharacter *text = probe->characters.contents;
-  uint32_t size = probe->characters.size, end = at + 2;
-  if (end >= size || (text[at + 1].character != '.' && text[at + 1].character != '#')) return 0;
-  while (end < size && carve_is_alnum_ascii(text[end].character)) ++end;
-  return end > at + 2 && end < size && text[end].character == '}' ? end + 1 - at : 0;
+  uint32_t size = probe->characters.size, end = at + 1;
+  if (end >= size || (text[end].character != '.' && text[end].character != '#' &&
+                      !carve_is_alnum_ascii(text[end].character))) return 0;
+  while (end < size && (carve_is_alnum_ascii(text[end].character) ||
+                        (text[end].character > 0 && text[end].character < 0x80 && strchr(".#=-_ ", text[end].character)))) ++end;
+  return end < size && text[end].character == '}' ? end + 1 - at : 0;
 }
 
 // The `|` behind the probed text ends the cell: nothing in the text, and
@@ -17094,7 +17110,9 @@ static bool extension_payload_close(Scanner *s, TSLexer *host, uint32_t *remaini
     const BracketProbeCharacter *text = probe.characters.contents;
     uint32_t behind_angle = closer;
     while (behind_angle && text[behind_angle - 1].character != '>') --behind_angle;
-    if (closer_may_be_hidden(&probe, closer)) *angle = INLINE_ANGLE_UNKNOWN;
+    if (closer_may_be_hidden(&probe, closer))
+      *angle = behind_angle && line_ends_behind_angle(s, &probe, behind_angle, closer) ? INLINE_LATE_ANGLE_CLOSE
+                                                                                        : INLINE_ANGLE_UNKNOWN;
     else if (!behind_angle) *angle = INLINE_NO_ANGLE_CLOSE;
     else if (closer - behind_angle < ANGLE_REACH && text[closer].row_first_line) *angle = INLINE_LATE_ANGLE_CLOSE;
     if (closer != first_raw) {
@@ -17727,11 +17745,15 @@ static bool probe_bare_closer_skips_brackets(Scanner *s, BracketProbe *probe, ch
 static bool closer_last_on_line(Scanner *s, BracketProbe *probe, char bare) {
   TSLexer *lexer = &probe->lexer;
   const BracketProbeCharacter *behind = probe->characters.contents + probe->position;
-  bool in_brackets = lexer->lookahead == ']' && probe->position > 1 && behind[-1].character == bare &&
+  bool in_brackets = behind->character == ']' && probe->position > 1 && behind[-1].character == bare &&
                      carve_is_word(behind[-2].character);
+  if (behind->character == ']' && !in_brackets) return false;
   if (!in_brackets && lexer->lookahead != ' ' && lexer->lookahead != '\t' && !at_line_end(lexer) &&
       !lexer->eof(lexer)) return false;
   bool in_row = find_block(s, TABLE_ROW) != NULL;
+  // An extension may stay open behind its closer, and the note with it.
+  probe->extension_cut = false;
+  bracket_probe_rewind(probe, probe->position);
   while (!lexer->eof(lexer) && !at_line_end(lexer)) {
     int32_t c = lexer->lookahead;
     // The note ends with the cell.
@@ -17755,15 +17777,6 @@ static bool no_mark_closes(const BracketProbe *probe, char bare) {
 
 static const char BARE_CLOSER_MARKERS[] = "*/_~=^,+-";
 
-static bool is_bare_closer_marker(int32_t c) {
-  switch (c) {
-  case '*': case '/': case '_': case '~': case '=': case '^': case ',': case '+': case '-':
-    return true;
-  default:
-    return false;
-  }
-}
-
 // Characters that can hide a closer or a bracket from a probe.
 static bool opens_opaque(int32_t c) {
   switch (c) {
@@ -17775,27 +17788,25 @@ static bool opens_opaque(int32_t c) {
   }
 }
 
-// A closer probe skipped only code spans, or only bracket pairs with their
-// tails, in this text: an opener behind the first one, a pair's own scope aside,
+// A closer probe skipped only code spans and bracket pairs with their tails,
+// none across another, in this text: an opener behind the first one, a pair's own scope aside,
 // reads on to the same closer.
 static bool probe_skips_plainly(const BracketProbe *probe, char bare) {
-  bool ticks = false, brackets = false, in_pair = false;
+  bool in_pair = false;
   // The probe stands behind the closer.
   for (uint32_t i = 0; i < probe->position; ++i) {
     int32_t c = probe->characters.contents[i].character;
     bool in_word = i && i + 1 < probe->characters.size &&
                    carve_is_word(probe->characters.contents[i - 1].character) &&
                    carve_is_word(probe->characters.contents[i + 1].character);
-    if (opens_opaque(c) || (in_pair && is_bare_closer_marker(c) && (c == bare || !in_word))) return false;
+    if (opens_opaque(c) || (in_pair && (c == bare || c == '`'))) return false;
     // A mark inside a word stops a later opener's read.
     if (c == bare && (bare == '*' || bare == '/') && in_word) return false;
-    ticks = ticks || c == '`';
-    brackets = brackets || c == '[';
     // `noted_closer_outside` counts on flat pairs.
     if ((c == '[' && in_pair) || (c == ']' && !in_pair)) return false;
     in_pair = c == '[' || (in_pair && c != ']');
   }
-  return !ticks || !brackets;
+  return true;
 }
 
 // A note of a closer ahead left outside the open brackets holds for an opener
@@ -17927,7 +17938,7 @@ static bool bare_closer_ahead(Scanner *s, TSLexer *lexer, char bare, bool *combi
   s->unclosable_kinds &= (uint16_t)~FAR_CLOSER(bare);
   bool closer = bare_closer_skips_brackets_noting(
       s, lexer, bare, combined_literal,
-      combined_literal || extension_may_stay_open(s) ? NULL : &last_on_line);
+      combined_literal ? NULL : &last_on_line);
   if (s->closer_noted_outside) {
     s->closer_noted_outside = s->probe_far_closer = false;
     s->unclosable_kinds = unclosable;
