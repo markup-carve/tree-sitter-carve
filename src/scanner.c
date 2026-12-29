@@ -798,6 +798,8 @@ typedef struct {
   // opener of the kind before the line end finds that closer. Serialized in
   // the trailer behind bit 15 of `no_closer_kinds`.
   uint16_t closer_ahead_kinds;
+  // Transient: a probe may take the note of a closer ahead left outside the open brackets.
+  bool closer_noted_outside;
   // The `no_closer_kinds` bits whose probe stopped at a closer of the enclosing
   // span: valid until a span other than a bracket opens or closes.
   uint16_t bounded_kinds;
@@ -17672,19 +17674,44 @@ static bool no_mark_closes(const BracketProbe *probe, char bare) {
 // tails, in this text: an opener behind the first one, a pair's own scope aside,
 // reads on to the same closer.
 static bool probe_skips_plainly(const BracketProbe *probe) {
-  bool ticks = false, brackets = false;
+  bool ticks = false, brackets = false, in_pair = false;
   for (uint32_t i = 0; i < probe->characters.size; ++i) {
     int32_t c = probe->characters.contents[i].character;
     if (c > 0 && c < 0x80 && strchr("<{\\%|$\"'^!:", c)) return false;
     ticks = ticks || c == '`';
     brackets = brackets || c == '[';
+    // `noted_closer_outside` counts on flat pairs.
+    if ((c == '[' && in_pair) || (c == ']' && !in_pair)) return false;
+    in_pair = c == '[' || (in_pair && c != ']');
   }
   return !ticks || !brackets;
+}
+
+// A note of a closer ahead left outside the open brackets holds for an opener
+// behind their `](`: the text up to it holds flat pairs only, so the next
+// bracket is a `[` unless the opener stands inside a pair.
+static bool noted_closer_outside(Scanner *s, BracketProbe *probe, char bare) {
+  uint32_t start = probe->position, base = s->col_base;
+  TSLexer *lexer = &probe->lexer;
+  while (probe->position - start <= LONG_MARK_PROBE && !lexer->eof(lexer) && !at_line_end(lexer)) {
+    int32_t c = lexer->lookahead;
+    if (c == '[') return true;
+    if (c == bare || (c > 0 && c < 0x80 && strchr("]<{\\%|`", c))) break;
+    advance(s, lexer);
+  }
+  bracket_probe_rewind(probe, start);
+  s->col_base = base;
+  return false;
 }
 
 static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char bare,
                                               bool *combined_literal, bool *last_on_line) {
   BracketProbe probe = bracket_probe_new(s, lexer);
+  if (s->closer_noted_outside && noted_closer_outside(s, &probe, bare)) {
+    array_delete(&probe.characters);
+    return true;
+  }
+  s->closer_noted_outside = false;
   bool closer = probe_bare_closer_skips_brackets(s, &probe, bare, combined_literal);
   if (last_on_line)
     *last_on_line = closer && !s->probe_crossed_line &&
@@ -17733,18 +17760,33 @@ static const char BARE_CLOSER_MARKERS[] = "*/_~=^,+-";
 
 // What a closer probe's answer depends on besides the text ahead: the inline
 // scope it starts in and the paragraph's block context.
-static uint16_t closer_probe_scope(Scanner *s) {
+static uint16_t closer_probe_scope_of(Scanner *s, uint32_t open) {
   uint32_t hash = 2166136261u;
   uint16_t state = s->state & ~(STATE_BRACKET_STARTS_INLINE_LINK | STATE_BRACKET_STARTS_SPAN |
                                 STATE_BARE_SPAN_OPENER | STATE_SPAN_END_AT_CR);
   hash = (hash ^ state) * 16777619u;
   hash = (hash ^ s->open_blocks->size) * 16777619u;
-  hash = (hash ^ s->open_inline->size) * 16777619u;
-  for (uint32_t i = 0; i < s->open_inline->size; ++i) {
+  hash = (hash ^ open) * 16777619u;
+  for (uint32_t i = 0; i < open; ++i) {
     Inline *e = *array_get(s->open_inline, i);
     hash = (hash ^ (uint32_t)(e->type | e->flags << 8)) * 16777619u;
   }
   return (uint16_t)(hash ^ hash >> 16);
+}
+
+static uint16_t closer_probe_scope(Scanner *s) {
+  return closer_probe_scope_of(s, s->open_inline->size);
+}
+
+// The kept closer notes were left outside the innermost open brackets.
+static bool closer_noted_around_brackets(Scanner *s) {
+  uint32_t open = s->open_inline->size;
+  for (int depth = 0; depth < 4 && open; ++depth) {
+    const Inline *e = *array_get(s->open_inline, open - 1);
+    if (e->type != SQUARE_BRACKET_SPAN) return false;
+    if (s->no_closer_scope == closer_probe_scope_of(s, --open)) return true;
+  }
+  return false;
 }
 
 // `bare_closer_skips_brackets` for a real opener. A probe that read to the
@@ -17768,10 +17810,17 @@ static bool bare_closer_ahead(Scanner *s, TSLexer *lexer, char bare, bool *combi
     return true;
   bool last_on_line = false;
   s->probe_far_closer = (s->unclosable_kinds & FAR_CLOSER(bare)) && s->no_closer_scope == scope;
+  s->closer_noted_outside = !combined_literal && (s->closer_ahead_kinds & bit) && closer_noted_around_brackets(s);
+  uint16_t unclosable = s->unclosable_kinds;
   s->unclosable_kinds &= (uint16_t)~FAR_CLOSER(bare);
   bool closer = bare_closer_skips_brackets_noting(
       s, lexer, bare, combined_literal,
       combined_literal || find_inline(s, EXTENSION) ? NULL : &last_on_line);
+  if (s->closer_noted_outside) {
+    s->closer_noted_outside = s->probe_far_closer = false;
+    s->unclosable_kinds = unclosable;
+    return true;
+  }
   bool far_closer = s->probe_far_closer;
   s->probe_far_closer = false;
   // Behind a word mark every later opener before it fails the same way; the
