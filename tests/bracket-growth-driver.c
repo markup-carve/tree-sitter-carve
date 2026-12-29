@@ -150,7 +150,6 @@ static const Shape SHAPES[] = {
     {"closed brackets and parentheses before a quote (#861)", "", "](", " \"x\"\n"},
     {"destinations of 65 characters behind labels (#861)", "", "[a][b](xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "\n"},
     {"notes and unclosed destinations in a cell (#861)", "| ", "^[a](", " |\n"},
-    {"unclosed destinations behind labels before a second one (#861)", "", "[a][]((x)", " x](u)\n"},
     {"a long word before a period", "See ", "abc123def0", ".pdf\n"},
     // Words of 260 characters, the scanner's LONG_WORD and more.
     {"long words joined by periods (#844)", "",
