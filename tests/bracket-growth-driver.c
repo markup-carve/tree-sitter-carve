@@ -153,6 +153,29 @@ static const Shape SHAPES[] = {
     {"unclosed destinations behind attributed spans in a late extension (#866)", "[a](:x[", "[a]{.b}[a](", "]\n"},
     {"empty texts before 32 parentheses (#866)", "((((((((((((((((((((((((((((((((((((((((((((((((",
      "[]((((((((((((((((((((((((((((((((", "\n"},
+    {"unclosed destinations before a quote (#866)", "", "[a](", " \"x\"\n"},
+    {"unclosed destinations behind empty texts before a quote (#866)", "", "[a][](", " \"x\"\n"},
+    {"unclosed destinations behind empty texts before one ) (#866)", "", "[a][](", ")\n"},
+    {"the same with a pair, before a second destination (#866)", "", "[a][]((x)", " x](u)\n"},
+    {"brackets around an unclosed star in an extension (#866)", ":x[", "[b *c] ", "]\n"},
+    {"tildes and links with a star in an extension (#866)", ":x[", "~a [b *c](u) ", "]\n"},
+    {"unclosed destinations behind attributed spans in an extension in a cell (#866)", "| :x[", "[a]{.b}[a](", "] |\n"},
+    {"stars and unclosed destinations in a braced span (#866)", "{*", "*a [b](", " x**}\n"},
+    {"unclosed destinations before a quote in a cell (#866)", "| ", "[a](", " \"x\" |\n"},
+    {"one near destination before far ones (#866)", "[a][](",
+     "[a][]("
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+     "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+     "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+     "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+     "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+     "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "\n", .scale = 4},
     {"a long word before a period", "See ", "abc123def0", ".pdf\n"},
     // Words of 260 characters, the scanner's LONG_WORD and more.
     {"long words joined by periods (#844)", "",
