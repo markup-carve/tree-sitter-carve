@@ -762,3 +762,29 @@ a +-{#x#}+ b
           (content)))
       (table_cell
         (typographic_sign)))))
+
+================================================================================
+C2-I-117: a braced span behind a commented sign keeps its opener (#870)
+================================================================================
+
+a +{%x%}+-{+b+}
+
+a +{%x%}+-{-b-}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (braced_comment
+      (content))
+    (insert
+      (insert_begin)
+      (content)
+      (insert_end)))
+  (paragraph
+    (braced_comment
+      (content))
+    (delete
+      (delete_begin)
+      (content)
+      (delete_end))))

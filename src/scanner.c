@@ -17128,20 +17128,34 @@ static uint32_t plain_attribute_length(const BracketProbe *probe, uint32_t at) {
   return end < size && text[end].character == '}' ? end + 1 - at : 0;
 }
 
+// The characters of a `<...>` at `at` that holds the same text whether it is an
+// autolink or not, zero for any other `<`.
+static uint32_t plain_angle_length(const BracketProbe *probe, uint32_t at, uint32_t size) {
+  const BracketProbeCharacter *text = probe->characters.contents;
+  for (uint32_t end = at + 1; end < size; ++end) {
+    int32_t c = text[end].character;
+    if (c == '>') return end + 1 - at;
+    if (c > 0 && c < 0x80 && strchr("`{}<$\\\"'[]^|", c)) return 0;
+  }
+  return 0;
+}
+
 // The `|` behind the probed text ends the cell: nothing in the text, and
 // nothing open around it, can hold a `|` of its own. `labels`: closed labels
 // and extension payloads are read too.
 static bool cell_ends_at_pipe(Scanner *s, const BracketProbe *probe, uint32_t size, bool labels) {
   if (open_span_holds_pipe(s, false)) return false;
   const BracketProbeCharacter *text = probe->characters.contents;
-  bool attributes = labels && size > LONG_PAIRED_PROBE;
+  bool constructs = labels && size > LONG_PAIRED_PROBE;
   // A label or an extension payload holds a `|` until its `]`.
   bool in_name = false, holds_pipe = false, label = false;
   for (uint32_t i = 0; i < size; ++i) {
     int32_t c = text[i].character, previous = i ? text[i - 1].character : ' ';
-    uint32_t attribute = attributes && c == '{' && previous == ']' && !holds_pipe ? plain_attribute_length(probe, i) : 0;
-    if (attribute) {
-      i += attribute - 1;
+    uint32_t passed = !constructs || holds_pipe ? 0
+                      : c == '{' && previous == ']' ? plain_attribute_length(probe, i)
+                      : c == '<' && !in_name ? plain_angle_length(probe, i, size) : 0;
+    if (passed) {
+      i += passed - 1;
       continue;
     }
     if (c > 0 && c < 0x80 && strchr("`{}<$\\\"", c)) return false;
@@ -17873,6 +17887,26 @@ static bool is_bare_closer_marker(int32_t c) {
   }
 }
 
+// The closer the probe is behind stands before the `X}` of a braced span of its
+// own kind around it: `{_a _b__}`.
+static bool closer_before_own_brace(Scanner *s, BracketProbe *probe, char bare) {
+  if (probe->lexer.lookahead != bare) return false;
+  bool around = false;
+  for (uint32_t i = 0; i < s->open_inline->size && !around; ++i) {
+    const Inline *e = *array_get(s->open_inline, i);
+    around = (e->flags & INLINE_BRACED) && e->type >= EMPHASIS && e->type <= DELETE && inline_marker(e->type) == bare;
+  }
+  if (!around) return false;
+  uint32_t at = probe->position;
+  advance(s, &probe->lexer);
+  if (probe->lexer.lookahead == '}') {
+    advance(s, &probe->lexer);
+    return true;
+  }
+  bracket_probe_rewind(probe, at);
+  return false;
+}
+
 // A word stands before the closer the probe is behind, and the `]` or `*}` of the
 // span around it follows: it cannot open.
 static bool closer_ends_enclosing(Scanner *s, BracketProbe *probe, char bare) {
@@ -17895,7 +17929,7 @@ static bool closer_last_on_line(Scanner *s, BracketProbe *probe, char bare) {
   TSLexer *lexer = &probe->lexer;
   bool is_long = probe->characters.size > LONG_PAIRED_PROBE;
   if (!is_long && find_inline(s, EXTENSION)) return false;
-  bool ends_enclosing = is_long && closer_ends_enclosing(s, probe, bare);
+  bool ends_enclosing = is_long && (closer_before_own_brace(s, probe, bare) || closer_ends_enclosing(s, probe, bare));
   if (probe->characters.contents[probe->position].character == ']' && !ends_enclosing) return false;
   if (!ends_enclosing && lexer->lookahead != ' ' && lexer->lookahead != '\t' && !at_line_end(lexer) &&
       !lexer->eof(lexer)) return false;
@@ -18567,12 +18601,37 @@ typedef struct {
   bool in_pair;
   bool pair;
   bool near;
-  // Inside `<...>`, where a `(` asks for no destination.
-  bool angle;
+  // How much of an autolink stands at the read, in whose text a `(` asks for no
+  // destination, and what its `(` cost if none closes.
+  enum { NO_ANGLE, ANGLE_OPEN, ANGLE_SCHEME, ANGLE_TEXT } angle;
+  uint32_t owed;
 } NextTail;
 
 static NextTail next_tail_new(void) {
   return (NextTail){.left = LENT_TAIL_NEAR};
+}
+
+// What `c` takes off the distance.
+static uint32_t next_tail_cost(NextTail *next, int32_t c) {
+  uint32_t cost = c != '(' ? 1 : next->previous == ']' ? LENT_TAIL_NEAR : LENT_TAIL_PAREN;
+  if (next->angle == ANGLE_TEXT && c == '(') {
+    next->owed += cost;
+    return 1;
+  }
+  if (c == '<' || (next->angle && is_destination_space(c))) {
+    cost += next->owed;
+    next->angle = c == '<' ? ANGLE_OPEN : NO_ANGLE;
+  } else if (next->angle == ANGLE_TEXT && c != '>') {
+    return cost;
+  } else if (next->angle == ANGLE_SCHEME && c == ':') {
+    next->angle = ANGLE_TEXT;
+  } else {
+    bool letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    bool scheme = letter || (next->angle == ANGLE_SCHEME && ((c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'));
+    next->angle = next->angle && scheme ? ANGLE_SCHEME : NO_ANGLE;
+  }
+  next->owed = 0;
+  return cost;
 }
 
 // False where the search is over: found (`near`), or too far.
@@ -18580,9 +18639,8 @@ static bool next_tail_step(NextTail *next, int32_t c) {
   bool escaped = next->previous == '\\';
   next->near = c == '(' && next->pair;
   // Behind a `]` that closes no pair every later one is likely to be the same.
-  uint32_t cost = c != '(' || next->angle ? 1 : next->previous == ']' ? LENT_TAIL_NEAR : LENT_TAIL_PAREN;
+  uint32_t cost = next_tail_cost(next, c);
   next->pair = c == ']' && !escaped && next->in_pair;
-  if (c == '<' || c == '>') next->angle = c == '<';
   if (c == '[' && !escaped) next->in_pair = next->previous != '^';
   else if (c == ']' || c == '`') next->in_pair = false;
   next->previous = escaped && c == '\\' ? 0 : c;
@@ -19346,7 +19404,7 @@ static bool mark_span_begin(Scanner *s, TSLexer *lexer,
       bare_closer_skips_brackets(s, lexer, inline_marker(inline_type), NULL);
     } else if (bare && inline_type != BOLD_ITALIC && !(s->unclosable_kinds & NO_ROW_NOTES) &&
                !(stale_bare && find_block(s, TABLE_ROW)) &&
-               !find_inline_in_scope(s, inline_type)) {
+               (!open || (open->flags & INLINE_BRACED))) {
       // The real-span branch declines here without a token, which drops its
       // no-closer note; this token keeps it, so later openers skip the probe.
       // Not past a judged paragraph end: the grammar may read on (lazy lines).
@@ -21030,6 +21088,7 @@ static bool scan_typographic_sign(Scanner *s, TSLexer *lexer, const bool *valid_
   TokenType token = TYPOGRAPHIC_SIGN;
   // What follows the comments behind the token.
   int32_t behind[MARKS_READ] = {0};
+  bool looked_behind = false;
   if (first == '(') {
     for (const char *c = "(tm)"; *c; ++c) {
       if (lexer->lookahead != *c) return false;
@@ -21073,7 +21132,7 @@ static bool scan_typographic_sign(Scanner *s, TSLexer *lexer, const bool *valid_
             token = LITERAL_RUN;
             if (lexer->lookahead != '}') mark_end(s, lexer);
           }
-        } else if (marks_behind_comments(s, lexer, behind) && behind[0] &&
+        } else if ((looked_behind = third == '{') && marks_behind_comments(s, lexer, behind) && behind[0] &&
                    (behind[1] != '}' || !braced_open(s, behind[0] == '+' ? INSERT : DELETE))) {
           token = LITERAL_RUN;
         }
@@ -21081,7 +21140,8 @@ static bool scan_typographic_sign(Scanner *s, TSLexer *lexer, const bool *valid_
         token = LITERAL_RUN;
         if (third != '}') mark_end(s, lexer);
       }
-      if (token == LITERAL_RUN && !behind[0]) {
+      // A read behind a brace has moved the lexer off the token's end.
+      if (token == LITERAL_RUN && !behind[0] && !looked_behind) {
         take_mark_run(s, lexer);
         if (s->host_advances == s->host_advances_at_mark) marks_behind_comments(s, lexer, behind);
       }
