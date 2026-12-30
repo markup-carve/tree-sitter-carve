@@ -673,3 +673,92 @@ C2-B-166: an escaped pipe at the end of a row comment closes no cell
         (backslash_escape)))
     (table_row
       (table_cell))))
+
+================================================================================
+C2-I-117: a comment beside a plus-minus does not separate it from a mark (#870)
+================================================================================
+
+a +-{%x%}+ b
+
+a +{%x%}+- b
+
+a +-{%x%}{%y%}- b
+
+a -{%x%}+-{%y%}+- b
+
+a +- b +-{%x%} c {%x%}+-
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (braced_comment
+      (content)))
+  (paragraph
+    (braced_comment
+      (content)))
+  (paragraph
+    (braced_comment
+      (content))
+    (braced_comment
+      (content)))
+  (paragraph
+    (braced_comment
+      (content))
+    (braced_comment
+      (content)))
+  (paragraph
+    (typographic_sign)
+    (typographic_sign)
+    (braced_comment
+      (content))
+    (braced_comment
+      (content))
+    (typographic_sign)))
+
+================================================================================
+C2-I-117: a sign behind a mark and a comment is still read (#870)
+================================================================================
+
+a +{%x%}+-(tm) b +- c
+
+a +-{#x#}+ b
+
+{+c +-{%x%}+}
+
+{+k ++- l+}
+
+| +{%x%}+- | +- |
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (braced_comment
+      (content))
+    (typographic_sign)
+    (typographic_sign))
+  (paragraph
+    (typographic_sign)
+    (editorial_comment
+      (content)))
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (typographic_sign)
+        (braced_comment
+          (content)))
+      (insert_end)))
+  (paragraph
+    (insert
+      (insert_begin)
+      (content)
+      (insert_end)))
+  (table
+    (table_row
+      (table_cell
+        (braced_comment
+          (content)))
+      (table_cell
+        (typographic_sign)))))
