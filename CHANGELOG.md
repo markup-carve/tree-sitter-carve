@@ -6,6 +6,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-30
+
+Editors highlight attributes on every inline element again, and long lines, quotes and tables no longer slow the parser down or turn the rest of a document into an error.
+
+Two node types are new: `table_row_attributes` and `typographic_sign`. A query that lists every node type needs an entry for them. An `inline_attribute` may now follow any inline element, and `include_directive` is a block only.
+
+### Fixes
+
+- An attribute block behind an inline element is an `inline_attribute` node again on emphasis, links, images, code and extensions, not only on spans (#869).
+- `(tm)` and a lone `+-` are signs with a node of their own. A `+-` next to another plus or minus stays text, also when a comment stands between them (#869, #871).
+- Headings and table cells are highlighted correctly in Neovim, which failed on a bare `=` in seven query patterns (#834).
+- A code fence closes at a closer indented past its opener (#835).
+- A quoted code fence closes after a blank quoted line, and a line of only spaces ends a quote (#842, #845, #847).
+- Nested quoted fences no longer make the parser run without end (#843).
+- A table cell glued to its closing pipe keeps its text, `|=SUM(A1)|` is no header cell, and a continuation row needs no space behind its plus (#836).
+- A block attached by a plus line stays in its list item with its blank lines, captions and nested lists (#837).
+- Link, image and footnote labels may wrap over any number of lines. An include inside a line of text is text (#838).
+- An opener whose only closer stands in code or in a comment is text and no longer turns the rest of the document into an error (#840, #842, #851).
+- An image description holds plain text and escapes, no other inline nodes (#851).
+- Long lines of brackets, links, attributes, notes, extensions or words parse in linear time for many more inputs (#835, #851, #854, #855, #860, #863, #867, #868, #871).
+- npm no longer asks for the `tree-sitter` runtime when only the grammar is used, `setLanguage(Carve)` type-checks in TypeScript, and `make` generates the parser again (#839).
+
+### Improvements
+
+- `querySource(name)` in the Node binding returns a shipped query in a form `Parser.Query` accepts (#841).
+- An attribute block behind a table row is a `table_row_attributes` node (#869).
+- The key of a `{table}` attribute has its reserved color on a fence opener and above an include (#869).
+
+**Full Changelog**: https://github.com/markup-carve/tree-sitter-carve/compare/0.2.2...0.2.3
+
 ## [0.2.2] - 2026-12-19
 
 The parser reads the Carve 0.2.3 attribute run at the end of a code fence or div opener.
