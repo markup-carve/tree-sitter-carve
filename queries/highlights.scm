@@ -180,6 +180,7 @@
   (en_dash)
   (em_dash)
   (quotation_marks)
+  (typographic_sign)
 ] @string.special
 
 ; Only a complete C2-I-115 arrow or C2-I-117 sign is smart punctuation.
@@ -352,6 +353,13 @@
     "}"
   ] @punctuation.bracket)
 
+; The attribute run behind a row's closing pipe (C2-B-167).
+(table_row_attributes
+  [
+    "{"
+    "}"
+  ] @punctuation.bracket)
+
 ; A `.foo` in an attribute block, and the colon fence's TYPE WORD. The second
 ; used to be spelled `class_name` too, which is what the attribute's rule is
 ; called - `admonition_type` is the construct the fence actually opens
@@ -427,7 +435,7 @@
   (#any-of? @_language "csv" "tsv"))
 
 ; A CSV or TSV code include renders as a table under `{table}` too
-; (markup-carve/carve#3335); the include must be the paragraph's only content.
+; (C2-N-045). A directive alone on its line is a block of its own (C2-B-156).
 ((_
   (block_attribute
     args: (args
@@ -435,15 +443,21 @@
   .
   [(block_attribute) (block_quote_marker)]*
   .
-  (paragraph
-    .
-    (include_directive
-      option: (include_option
-        name: (include_option_name) @_option
-        value: (include_option_value) @_language))
-    .))
+  (include_directive
+    option: (include_option
+      name: (include_option_name) @_option
+      value: (include_option_value) @_language)))
   (#eq? @attribute.builtin "table")
   (#eq? @_option "@code")
+  (#any-of? @_language "csv" "tsv"))
+
+; `{table}` at the end of a csv or tsv fence opener makes a table too (C2-B-255).
+((table
+  language: (language) @_language
+  attributes: (opener_attributes
+    (args
+      (boolean_attribute) @attribute.builtin)))
+  (#eq? @attribute.builtin "table")
   (#any-of? @_language "csv" "tsv"))
 
 (language_attribute) @attribute
