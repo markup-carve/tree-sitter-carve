@@ -637,3 +637,39 @@ C2-I-117: a hyphen at the paragraph start is a neighbor too
 
 (document
   (paragraph))
+
+================================================================================
+C2-B-166: an escaped pipe at the end of a row comment closes no cell
+================================================================================
+
+| a | {.r} %% note \|
+| b |
+
+| a | %% note \|
+| b |
+
+| a |{.r} %% note \\|
+| b |
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (trailing_comment))
+  (table
+    (table_row
+      (table_cell)))
+  (paragraph
+    (trailing_comment))
+  (table
+    (table_row
+      (table_cell)))
+  (table
+    (table_row
+      (table_cell)
+      (table_cell
+        (table_cell_attributes
+          (args))
+        (backslash_escape)))
+    (table_row
+      (table_cell))))

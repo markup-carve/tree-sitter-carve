@@ -9987,9 +9987,15 @@ static RowComment scan_row_comment(Scanner *s, TSLexer *lexer) {
   if (lexer->lookahead != '%') return ROW_COMMENT_NONE;
   bool pipe = false, last_pipe = false;
   while (!at_line_end(lexer) && !lexer->eof(lexer)) {
+    // An escaped pipe closes no cell (C2-B-166).
+    bool escape = lexer->lookahead == '\\';
     if (lexer->lookahead == '|') pipe = last_pipe = true;
     else if (lexer->lookahead != ' ' && lexer->lookahead != '\t') last_pipe = false;
     advance(s, lexer);
+    if (escape && (lexer->lookahead == '|' || lexer->lookahead == '\\')) {
+      pipe = pipe || lexer->lookahead == '|';
+      advance(s, lexer);
+    }
   }
   if (!pipe) return ROW_COMMENT_TAIL;
   return last_pipe ? ROW_COMMENT_CELL : ROW_COMMENT_TEXT;
