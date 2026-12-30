@@ -903,4 +903,9 @@ C2-B-167: a pipe in a row attribute of an attached table
           (table_row
             (table_cell))
           (table_row
-            (table_cell)))))))
+            (table_cell)
+            (table_row_attributes
+              (args
+                (key_value
+                  (key)
+                  (value))))))))))

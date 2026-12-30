@@ -104,6 +104,7 @@ function inlineElement($, options) {
         // the token right behind a closer is the internal lexer's.
         $._after_bare_closer,
         $._smart_punctuation,
+        $.typographic_sign,
         ...(options.braced ? [$.braced_operator_run] : [$.operator_run]),
         $.backslash_escape,
         $.hard_line_break,
@@ -136,6 +137,30 @@ function inlineElement($, options) {
         // One literal `-` inside a braced delete, where the next is its
         // closer's. See `em_dash`.
         $._delete_dash,
+        // Constructs that take no attributes: a block glued to one is text.
+        $.snippet_use,
+        prec.dynamic(
+          ELEMENT_PRECEDENCE,
+          seq($.mention, repeat($._glued_marker)),
+        ),
+        prec.dynamic(ELEMENT_PRECEDENCE, seq($.tag, repeat($._glued_marker))),
+        $.auto_text_link,
+        $.raw_inline,
+        $.braced_comment,
+        title
+          ? alias($._title_trailing_comment, $.trailing_comment)
+          : cells
+            ? alias($._cell_trailing_comment, $.trailing_comment)
+            : $.trailing_comment,
+        $._todo_highlights,
+        ...(notes
+          ? [
+              prec.dynamic(
+                2 * ELEMENT_PRECEDENCE,
+                alias($._bracket_footnote_reference, $.footnote_reference),
+              ),
+            ]
+          : []),
       ),
       // The brace's own fallback stays available behind text: it is what lets
       // the scanner decide a `{` that opens no attribute, and without it the
@@ -188,38 +213,18 @@ function inlineElement($, options) {
           prec.dynamic(ELEMENT_PRECEDENCE, $._image),
           prec.dynamic(ELEMENT_PRECEDENCE, $._link),
           prec.dynamic(ELEMENT_PRECEDENCE, $.extension_inline),
-          $.snippet_use,
-          prec.dynamic(
-            ELEMENT_PRECEDENCE,
-            seq($.mention, repeat($._glued_marker)),
-          ),
-          prec.dynamic(ELEMENT_PRECEDENCE, seq($.tag, repeat($._glued_marker))),
-          $.auto_text_link,
           $.autolink,
           $.verbatim,
           prec.dynamic(ELEMENT_PRECEDENCE, alias($.inline_math, $.math)),
           $.inline_literal,
-          $.raw_inline,
           $.symbol,
-          $.braced_comment,
-          title
-            ? alias($._title_trailing_comment, $.trailing_comment)
-            : cells
-              ? alias($._cell_trailing_comment, $.trailing_comment)
-              : $.trailing_comment,
-          $._todo_highlights,
         ),
         optional(
-          // We need a separate fallback token for the opening `{`
-          // for the parser to recognize the conflict.
-          choice(
-            // Use precedence for inline attribute as well to allow
-            // closure before other elements.
-            prec.dynamic(
-              2 * ELEMENT_PRECEDENCE,
-              field("attribute", $.inline_attribute),
-            ),
-            $._curly_bracket_span_fallback,
+          // Use precedence for inline attribute as well to allow
+          // closure before other elements.
+          prec.dynamic(
+            2 * ELEMENT_PRECEDENCE,
+            field("attribute", $.inline_attribute),
           ),
         ),
       ),
@@ -1203,6 +1208,7 @@ module.exports = grammar({
       seq(
         alias($._table_header_begin, "|"),
         repeat($._table_cell),
+        optional(field("attributes", $.table_row_attributes)),
         optional(alias($._table_row_comment, $.trailing_comment)),
         $._table_row_end_newline,
       ),
@@ -1210,14 +1216,24 @@ module.exports = grammar({
       seq(
         alias($._table_separator_begin, "|"),
         repeat($._table_cell_alignment),
+        optional(field("attributes", $.table_row_attributes)),
         $._table_row_end_newline,
       ),
     table_row: ($) =>
       seq(
         alias($._table_row_begin, "|"),
         repeat($._table_cell),
+        optional(field("attributes", $.table_row_attributes)),
         optional(alias($._table_row_comment, $.trailing_comment)),
         $._table_row_end_newline,
+      ),
+    // The attribute run behind a row's closing pipe, `| a |{.x}` (C2-B-167).
+    table_row_attributes: ($) =>
+      seq(
+        alias($._table_row_attribute_begin, "{"),
+        field("args", attributeArgs($)),
+        "}",
+        repeat(seq("{", field("args", attributeArgs($)), "}")),
       ),
     _table_cell: ($) =>
       choice(
@@ -3061,12 +3077,20 @@ module.exports = grammar({
     footnote_reference: ($) =>
       seq(
         $.footnote_marker_begin,
-        // The scanner's own mark where the label holds a `[`, which no
-        // fallback reading of the `[^` takes.
-        choice($._square_bracket_span_mark_begin, $._footnote_label_mark_begin),
+        $._square_bracket_span_mark_begin,
         // Characters up to the next unescaped `]`, not all blank, across
         // line breaks but no blank line (C2-I-079, C2-I-080, C2-I-087); a `[`
         // in it is no bracket (C2-I-076).
+        alias(token(FOOTNOTE_LABEL), $.reference_label),
+        alias($._square_bracket_span_end, $.footnote_marker_end),
+      ),
+    // The scanner's own mark where the label holds a `[`, which no fallback
+    // reading of the `[^` takes. No definition can carry such a label, so a
+    // block behind it is text.
+    _bracket_footnote_reference: ($) =>
+      seq(
+        $.footnote_marker_begin,
+        $._footnote_label_mark_begin,
         alias(token(FOOTNOTE_LABEL), $.reference_label),
         alias($._square_bracket_span_end, $.footnote_marker_end),
       ),
@@ -3262,31 +3286,19 @@ module.exports = grammar({
         ),
       ),
 
-    // A continuation starts only where the next complete attribute is valid.
-    // A malformed brace group stays independent text or markup.
+    // Each block starts only where the scanner has read a complete one
+    // with at least one item: the lexer alone would take the longer
+    // `_attribute_atom_text`. A malformed brace group stays independent text or
+    // markup.
     inline_attribute: ($) =>
-      seq(
-        $._inline_attribute_block,
-        repeat(
-          seq(
-            $._inline_attribute_continue,
-            "{",
-            $._attribute_mark_begin,
-            attributeArgs($),
-            alias($._curly_bracket_span_end, "}"),
-          ),
+      repeat1(
+        seq(
+          $._inline_attribute_begin,
+          "{",
+          $._attribute_mark_begin,
+          attributeArgs($),
+          alias($._curly_bracket_span_end, "}"),
         ),
-      ),
-
-    _inline_attribute_block: ($) =>
-      seq(
-        $._curly_bracket_span_begin,
-        // Its own mark, not the brace fallback's: the scanner gives it only
-        // where a well-formed block follows, so the reading that takes the
-        // brace as text and `{#i}`'s `#i` as a tag is never built (#316).
-        $._attribute_mark_begin,
-        attributeArgs($),
-        alias($._curly_bracket_span_end, "}"),
       ),
     // TWO ATTRIBUTES NEED A SEPARATOR BETWEEN THEM (PART 9 §15), so `{#i.c}`
     // and `{.sm:hover}` are not two items and their brace run stays literal.
@@ -4036,5 +4048,11 @@ module.exports = grammar({
     // Never emitted: valid only right behind a `<`, where an autolink's body
     // may start.
     $._autolink_body_ahead,
+    // Zero width, before a complete attribute block that follows an element.
+    $._inline_attribute_begin,
+    // `+-` standing alone and `(tm)` (C2-I-117).
+    $.typographic_sign,
+    // The `{` of the attribute run behind a row's closing pipe.
+    $._table_row_attribute_begin,
   ],
 });

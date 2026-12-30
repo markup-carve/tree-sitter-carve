@@ -17,7 +17,10 @@ pe]{.c}
       label: (link_label))
     (full_reference_link
       text: (link_text)
-      label: (link_label)))
+      label: (link_label))
+    attribute: (inline_attribute
+      (args
+        (class))))
   (link_reference_definition
     label: (link_label)
     destination: (link_destination)))

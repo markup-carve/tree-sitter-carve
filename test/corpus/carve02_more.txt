@@ -75,7 +75,10 @@ C2-B-178: row attribute does not swallow continuation
 (document
   (table
     (table_row
-      (table_cell))
+      (table_cell)
+      (table_row_attributes
+        (args
+          (class))))
     (table_row
       (table_cell))))
 
