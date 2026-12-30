@@ -10155,11 +10155,8 @@ static bool scan_table_row(Scanner *s, TSLexer *lexer, TokenType *row_type,
       if (row_ends && row_run) break;
       if (cell_count > 0 && spaced && row_run) {
         row_comment = scan_row_comment(s, lexer);
-        if (row_comment == ROW_COMMENT_TAIL) break;
-        if (row_comment != ROW_COMMENT_NONE) {
-          row_comment = ROW_COMMENT_TEXT;
-          break;
-        }
+        // A pipe that ends the comment closes a cell, `| a |{.x} %% b |`.
+        if (row_comment != ROW_COMMENT_NONE) break;
       }
       // A spaced brace block is cell text, not the cell's own attribute.
       if (gap > 0 || row_ends) {
@@ -15879,12 +15876,6 @@ static bool scan_inline_attribute_body(Scanner *s, TSLexer *lexer) {
     case '}':
       advance(s, lexer);
       return true;
-    case '\\':
-      advance(s, lexer);
-      // A backslash escapes no line break (C2-I-028).
-      if (at_line_end(lexer) || lexer->eof(lexer)) return false;
-      advance(s, lexer);
-      break;
     case '.':
       advance(s, lexer);
       if (!scan_explicit_identifier(s, lexer)) {
@@ -20949,14 +20940,17 @@ static bool braced_open(Scanner *s, InlineType kind) {
 /// `(tm)`, and `+-` where neither neighbor is another `+` or `-` (C2-I-117).
 /// A longer run is handed over as text, since no later call can see what stood
 /// before it. Asked only once every other reading has declined the character.
-static bool scan_typographic_sign(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
+static bool scan_typographic_sign(Scanner *s, TSLexer *lexer, const bool *valid_symbols,
+                                  int32_t first) {
   if (!valid_symbols[TYPOGRAPHIC_SIGN] || !valid_symbols[LITERAL_RUN] || valid_symbols[ERROR])
     return false;
-  // The insert closer's reader leaves the lexer behind the `+` it declined.
-  bool plus_read = s->host_advances == 1 && s->host_previous == '+';
-  if (s->host_advances != 0 && !plus_read) return false;
+  // The readers of a list marker and of a closer leave the lexer behind the one
+  // or two marks they declined.
+  uint32_t read = s->host_advances;
+  bool plus_behind_dash = read == 2 && first == '-' && s->host_previous == '+';
+  if (read > 1 && !plus_behind_dash) return false;
+  if (read == 1 && first != '+' && first != '-') return false;
   TokenType token = TYPOGRAPHIC_SIGN;
-  int32_t first = plus_read ? '+' : lexer->lookahead;
   if (first == '(') {
     for (const char *c = "(tm)"; *c; ++c) {
       if (lexer->lookahead != *c) return false;
@@ -20964,11 +20958,15 @@ static bool scan_typographic_sign(Scanner *s, TSLexer *lexer, const bool *valid_
     }
     mark_end(s, lexer);
   } else if (first == '+' || first == '-') {
-    if (!plus_read) advance(s, lexer);
-    int32_t second = lexer->lookahead;
+    if (read == 0) advance(s, lexer);
+    int32_t second = plus_behind_dash ? '+' : lexer->lookahead;
     if (second != '+' && (first == '-' || second != '-')) return false;
-    mark_end(s, lexer);
-    advance(s, lexer);
+    if (plus_behind_dash) {
+      if (lexer->lookahead != '-') return false;
+    } else {
+      mark_end(s, lexer);
+      advance(s, lexer);
+    }
     int32_t third = lexer->lookahead;
     if (third == '}' && braced_open(s, second == '+' ? INSERT : DELETE)) {
       // The second mark belongs to the closer.
@@ -21143,6 +21141,7 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
   s->read_mid_line = false;
   s->read_past_quote = false;
   s->behind_internal_opener = false;
+  int32_t entry_char = lexer->lookahead;
   bool found = scan(s, lexer, symbols);
   // The scan read past exactly one space to a word: hand that space over.
   if (mid_line_start && !found && (s->read_mid_line || s->read_past_quote) && s->col_base == 0 &&
@@ -21160,7 +21159,7 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
     lexer->result_symbol = MID_LINE_SPACE;
     return true;
   }
-  if (!found && scan_typographic_sign(s, lexer, valid_symbols)) found = true;
+  if (!found && scan_typographic_sign(s, lexer, valid_symbols, entry_char)) found = true;
   if (s->note_here && !scan_right_behind(s, lexer, valid_symbols, &found, closer_char, closer_col)) return true;
   if (found && s->attribute_id_pending) {
     TokenType token = (TokenType)lexer->result_symbol;
@@ -21974,14 +21973,15 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       lexer->result_symbol = BRACED_COMMENT_BEGIN;
       return true;
     }
-    // `{=html}` behind code is the internal lexer's raw marker.
-    if (lexer->lookahead == '=' && valid_symbols[INLINE_ATTRIBUTE_BEGIN]) {
+    bool equals = lexer->lookahead == '=';
+    if (equals && valid_symbols[INLINE_ATTRIBUTE_BEGIN]) {
       advance(s, lexer);
+      // `{=html}` behind code is the internal lexer's raw marker.
       if (carve_is_alnum_ascii(lexer->lookahead)) return false;
     }
     // C2-I-040: only a bracket pair's span takes a block without an item.
     s->attribute_items = 0;
-    if (scan_inline_attribute_body(s, lexer) &&
+    if (!equals && scan_inline_attribute_body(s, lexer) &&
         (valid_symbols[INLINE_ATTRIBUTE_CONTINUE] || s->attribute_items > 0)) {
       lexer->result_symbol = valid_symbols[INLINE_ATTRIBUTE_CONTINUE]
           ? INLINE_ATTRIBUTE_CONTINUE : INLINE_ATTRIBUTE_BEGIN;

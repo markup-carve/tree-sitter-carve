@@ -75,6 +75,7 @@ for (const [source, text, name] of [
   ['|= a | {.x}{#i} %% c\n', '#i', 'tag'],
   ['{table}\n```csv\na,b\n```\n', 'table', 'attribute.builtin'],
   ['{table}\n{{ d.csv @code:csv }}\n', 'table', 'attribute.builtin'],
+  ['{table}\n{{ d.csv @code:"csv" }}\n', 'table', 'attribute.builtin'],
   ['{table}\n{{ d.crv }}\n', 'table', 'property'],
   ['```csv {table}\na,b\n```\n', 'table', 'attribute.builtin'],
   ['```js {table}\na,b\n```\n', 'table', 'property'],

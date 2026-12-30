@@ -449,7 +449,7 @@
       value: (include_option_value) @_language)))
   (#eq? @attribute.builtin "table")
   (#eq? @_option "@code")
-  (#any-of? @_language "csv" "tsv"))
+  (#any-of? @_language "csv" "tsv" "\"csv\"" "\"tsv\"" "'csv'" "'tsv'"))
 
 ; `{table}` at the end of a csv or tsv fence opener makes a table too (C2-B-255).
 ((table

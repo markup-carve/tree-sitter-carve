@@ -556,3 +556,84 @@ C2-I-117: a plus-minus after a list marker opens no nested list
           (typographic_sign)))))
   (paragraph
     (typographic_sign)))
+
+================================================================================
+A highlight behind an element whose text reads as attributes
+================================================================================
+
+*b*{= x=y=}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (highlighted
+      (highlighted_begin)
+      (content)
+      (highlighted_end))))
+
+================================================================================
+C2-I-028: a backslash leaves no attribute block
+================================================================================
+
+*b*{.r \x} [b]{.r \x}
+
+| a |{.r \x}
+| b |
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (backslash_escape)
+    (backslash_escape))
+  (paragraph
+    (backslash_escape))
+  (table
+    (table_row
+      (table_cell))))
+
+================================================================================
+C2-B-168: a comment behind a cell block that ends in a pipe is a cell
+================================================================================
+
+| a |{.r}{.s} %% note |
+| b |{.r} %% note |
+| c | {.r} %% note |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell
+        (trailing_comment)))
+    (table_row
+      (table_cell)
+      (table_cell
+        (table_cell_attributes
+          (args))))
+    (table_row
+      (table_cell)
+      (table_cell
+        (trailing_comment)))))
+
+================================================================================
+C2-I-117: a hyphen at the paragraph start is a neighbor too
+================================================================================
+
+-+- a
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))
