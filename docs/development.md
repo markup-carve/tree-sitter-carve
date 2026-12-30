@@ -24,6 +24,8 @@ npm run test:marker-separators # marker runs stay out of content
 npm run test:nesting-depth     # deep nesting through the Node binding
 npm run test:binding-parity    # Node binding and CLI agree over the corpus
 npm run test:asan              # corpus under AddressSanitizer
+npm run test:bracket-growth    # long lines parse in linear work
+npm run test:version-surfaces  # every manifest names the same version
 npm run build-wasm && npm run test:wasm
 cargo test                     # Rust binding
 ```
@@ -66,15 +68,10 @@ of tokens.
 counts the branches a parse takes, not its time, so a ratio is the same on
 every run and a failure is never a slow runner.
 
-Two costs remain:
-
-- A single line of plain words with no inline markup pays one column read per
-  whitespace token, so it is quadratic in the line length: about 5 s for a
-  100 KB line on a loaded 16-core machine. The same text wrapped into ordinary
-  lines is linear.
-- Older runtimes, such as the 0.22 CLI this repository pins, reread the line
-  on every `get_column`. There the column reads that each failed bare opener
-  makes keep `*a *a ...` lines quadratic, at about a third of the old cost.
+One cost remains outside this repository. Older runtimes, such as 0.22, reread
+the line on every `get_column`, so the column reads that each failed bare opener
+makes keep `*a *a ...` lines quadratic there. The CLI this repository pins
+(0.27) and the `tree-sitter` package for Node (0.25) do not.
 
 `MAX_NESTING_DEPTH` (200) caps container nesting, so the serialized state fits
 the fixed 1024-byte buffer.
