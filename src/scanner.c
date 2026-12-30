@@ -17888,9 +17888,10 @@ static bool is_bare_closer_marker(int32_t c) {
 }
 
 // The closer the probe is behind stands before the `X}` of a braced span of its
-// own kind around it: `{_a _b__}`.
+// own kind around it, or is that one's: `{_a _b__}`, `{_a _b_}`.
 static bool closer_before_own_brace(Scanner *s, BracketProbe *probe, char bare) {
-  if (probe->lexer.lookahead != bare) return false;
+  bool own = probe->lexer.lookahead == '}';
+  if (!own && probe->lexer.lookahead != bare) return false;
   bool around = false;
   for (uint32_t i = 0; i < s->open_inline->size && !around; ++i) {
     const Inline *e = *array_get(s->open_inline, i);
@@ -17899,6 +17900,7 @@ static bool closer_before_own_brace(Scanner *s, BracketProbe *probe, char bare) 
   if (!around) return false;
   uint32_t at = probe->position;
   advance(s, &probe->lexer);
+  if (own) return true;
   if (probe->lexer.lookahead == '}') {
     advance(s, &probe->lexer);
     return true;
@@ -18605,6 +18607,8 @@ typedef struct {
   // destination, and what its `(` cost if none closes.
   enum { NO_ANGLE, ANGLE_OPEN, ANGLE_SCHEME, ANGLE_TEXT } angle;
   uint32_t owed;
+  // One autolink with a `(` lies behind: more of them are a run without a destination.
+  bool passed;
 } NextTail;
 
 static NextTail next_tail_new(void) {
@@ -18614,7 +18618,7 @@ static NextTail next_tail_new(void) {
 // What `c` takes off the distance.
 static uint32_t next_tail_cost(NextTail *next, int32_t c) {
   uint32_t cost = c != '(' ? 1 : next->previous == ']' ? LENT_TAIL_NEAR : LENT_TAIL_PAREN;
-  if (next->angle == ANGLE_TEXT && c == '(') {
+  if (next->angle == ANGLE_TEXT && c == '(' && !next->passed) {
     next->owed += cost;
     return 1;
   }
@@ -18630,6 +18634,7 @@ static uint32_t next_tail_cost(NextTail *next, int32_t c) {
     bool scheme = letter || (next->angle == ANGLE_SCHEME && ((c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'));
     next->angle = next->angle && scheme ? ANGLE_SCHEME : NO_ANGLE;
   }
+  next->passed = next->passed || (next->owed && c == '>');
   next->owed = 0;
   return cost;
 }
@@ -21082,8 +21087,7 @@ static bool scan_typographic_sign(Scanner *s, TSLexer *lexer, const bool *valid_
   // or two marks they declined.
   uint32_t read = s->host_advances;
   bool plus_behind_dash = read == 2 && first == '-' && s->host_previous == '+';
-  bool plus_behind_plus = read == 2 && first == '+' && s->host_previous == '+' && lexer->lookahead != '}';
-  if (read > 1 && !plus_behind_dash && !plus_behind_plus) return false;
+  if (read > 1 && !plus_behind_dash) return false;
   if (read == 1 && first != '+' && first != '-') return false;
   TokenType token = TYPOGRAPHIC_SIGN;
   // What follows the comments behind the token.
@@ -21095,11 +21099,6 @@ static bool scan_typographic_sign(Scanner *s, TSLexer *lexer, const bool *valid_
       advance(s, lexer);
     }
     mark_end(s, lexer);
-  } else if (plus_behind_plus) {
-    mark_end(s, lexer);
-    take_mark_run(s, lexer);
-    if (s->host_advances == s->host_advances_at_mark) marks_behind_comments(s, lexer, behind);
-    token = LITERAL_RUN;
   } else if (first == '+' || first == '-') {
     if (read == 0) advance(s, lexer);
     int32_t second = plus_behind_dash ? '+' : lexer->lookahead;

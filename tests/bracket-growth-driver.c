@@ -169,6 +169,8 @@ static const Shape SHAPES[] = {
     {"autolinks in unclosed destinations in a cell (#866)", "| ", "[a][](<a:((>", " |\n"},
     {"underlines and unclosed destinations in their braced span (#866)", "{_", "_a [b](", " x__}\n"},
     {"highlights and unclosed destinations in their braced span (#866)", "{=", "=a [b](", " x==}\n"},
+    {"autolinks with two ( and no destination (#866)", "", "<a:((>", "\n"},
+    {"underlines before their braced span's closer (#866)", "{_", "_a ", " x_}\n"},
     {"stars before braces that never close (#866)", "", "*b*{", "\n"},
     {"cells of two ( (#866)", "| ", "((|", " |\n"},
     {"cells of a ( before a | in code (#866)", "| ", "((`a|b`", " |\n"},

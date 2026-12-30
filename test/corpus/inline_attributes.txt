@@ -726,8 +726,6 @@ a +-{#x#}+ b
 
 {+c +-{%x%}+}
 
-{+k ++- l+}
-
 | +{%x%}+- | +- |
 
 --------------------------------------------------------------------------------
@@ -749,11 +747,6 @@ a +-{#x#}+ b
         (typographic_sign)
         (braced_comment
           (content)))
-      (insert_end)))
-  (paragraph
-    (insert
-      (insert_begin)
-      (content)
       (insert_end)))
   (table
     (table_row
