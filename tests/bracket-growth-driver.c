@@ -163,6 +163,8 @@ static const Shape SHAPES[] = {
     {"stars and unclosed destinations in a braced span (#866)", "{*", "*a [b](", " x**}\n"},
     {"unclosed destinations before a quote in a cell (#866)", "| ", "[a](", " \"x\" |\n"},
     {"autolinks with two ( in unclosed destinations (#866)", "", "[a][](<a:((>", "\n"},
+    {"autolinks with nine ( in unclosed destinations (#866)", "", "[a][](<a:(((((((((>", "\n"},
+    {"stars before braces that never close (#866)", "", "*b*{", "\n"},
     {"cells of two ( (#866)", "| ", "((|", " |\n"},
     {"cells of a ( before a | in code (#866)", "| ", "((`a|b`", " |\n"},
     {"one near destination before far ones (#866)", "[a][](",

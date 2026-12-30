@@ -1021,6 +1021,10 @@ typedef struct {
   bool metadata_gap;
   // Bits 0..8 record missing braced closers.
   uint16_t missing_closers;
+  // The same bits where the probe started outside any span: no `X}` at all stands
+  // before the paragraph ends, so the note outlives the spans until the line does.
+  // Serialized behind bit 13 of the `closer_ahead_kinds` word.
+  uint16_t absent_closers;
   // Whether a caption may stand on this line (CAPTION_HOST_*). Serialized.
   uint8_t caption_gap;
   // A one-line caption's caret column plus one, behind its quote marks; zero
@@ -1762,7 +1766,7 @@ static void clear_opaque_quote_tail(Scanner *s) {
 }
 
 static void push_block(Scanner *s, BlockType type, uint16_t data) {
-  s->missing_closers = 0;
+  s->missing_closers = s->absent_closers = 0;
   if (type != CODE_BLOCK) clear_opaque_quote_tail(s);
   stack_push(s->open_blocks, create_block(type, data));
 }
@@ -1865,7 +1869,7 @@ static bool in_attached_block(Scanner *s) {
 }
 
 static void remove_block(Scanner *s) {
-  s->missing_closers = 0;
+  s->missing_closers = s->absent_closers = 0;
   s->after_closer_char = 0;
   s->after_closer_col = 0;
   s->after_literal_star = false;
@@ -12196,7 +12200,7 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
     // past it, which keeps the host's column valid for the next token.
     Inline *top_inline = peek_inline(s);
     bool row = find_block(s, TABLE_ROW) != NULL || (top_inline && keeps_missing_closers(top_inline->type));
-    if (!row && (s->missing_closers & bit) && !braced_same_kind_blocked(s, brace_kind)) {
+    if (!row && ((s->missing_closers | s->absent_closers) & bit) && !braced_same_kind_blocked(s, brace_kind)) {
       push_phantom(s);
       lexer->result_symbol = LITERAL_RUN;
       return true;
@@ -12217,7 +12221,7 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
     // A braced opener may nest inside its own kind (CARVE-P9-043). Without a
     // raw `X}` in the text the probe read, no later opener of the kind closes.
     if (!braced_same_kind_blocked(s, brace_kind) &&
-        !(!row && (s->missing_closers & bit))) {
+        !(!row && ((s->missing_closers | s->absent_closers) & bit))) {
       s->braced_probe_marker = marker;
       s->braced_probe_raw_closer = false;
       s->braced_probe_capped = false;
@@ -12227,6 +12231,7 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
       if (!opens && !row && (root_scope || s->braced_probe_reached_end) &&
           !s->braced_probe_raw_closer && !s->braced_probe_capped) {
         s->missing_closers |= bit;
+        if (root_scope && s->braced_probe_reached_end) s->absent_closers |= bit;
       }
     }
     if (opens) {
@@ -18562,6 +18567,8 @@ typedef struct {
   bool in_pair;
   bool pair;
   bool near;
+  // Inside `<...>`, where a `(` asks for no destination.
+  bool angle;
 } NextTail;
 
 static NextTail next_tail_new(void) {
@@ -18573,8 +18580,9 @@ static bool next_tail_step(NextTail *next, int32_t c) {
   bool escaped = next->previous == '\\';
   next->near = c == '(' && next->pair;
   // Behind a `]` that closes no pair every later one is likely to be the same.
-  uint32_t cost = c != '(' ? 1 : next->previous == ']' ? LENT_TAIL_NEAR : LENT_TAIL_PAREN;
+  uint32_t cost = c != '(' || next->angle ? 1 : next->previous == ']' ? LENT_TAIL_NEAR : LENT_TAIL_PAREN;
   next->pair = c == ']' && !escaped && next->in_pair;
+  if (c == '<' || c == '>') next->angle = c == '<';
   if (c == '[' && !escaped) next->in_pair = next->previous != '^';
   else if (c == ']' || c == '`') next->in_pair = false;
   next->previous = escaped && c == '\\' ? 0 : c;
@@ -21199,7 +21207,7 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
       return true;
     }
   }
-  if (at_line_end(lexer) || lexer->eof(lexer)) s->missing_closers = 0;
+  if (at_line_end(lexer) || lexer->eof(lexer)) s->missing_closers = s->absent_closers = 0;
   bool line_end = at_line_end(lexer);
   uint8_t closer_char = s->after_closer_char;
   uint32_t closer_col = s->after_closer_col;
@@ -22584,7 +22592,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       bool row = find_block(s, TABLE_ROW) != NULL || (top_inline && keeps_missing_closers(top_inline->type));
       bool opens = false;
       if (!carve_is_grapheme_extender(first_content) && !braced_same_kind_blocked(s, kind) &&
-          !(!row && (s->missing_closers & bit))) {
+          !(!row && ((s->missing_closers | s->absent_closers) & bit))) {
         s->braced_probe_marker = inline_marker(kind);
         s->braced_probe_raw_closer = false;
         s->braced_probe_capped = false;
@@ -22593,8 +22601,10 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         s->braced_probe_marker = 0;
         // No raw closer to the paragraph end: no later opener of the kind closes.
         if (!opens && !row && s->braced_probe_reached_end && !s->braced_probe_raw_closer &&
-            !s->braced_probe_capped)
+            !s->braced_probe_capped) {
           s->missing_closers |= bit;
+          if (!top_inline) s->absent_closers |= bit;
+        }
       }
       if (opens) {
         push_inline_flagged(s, kind, 0, INLINE_BRACED);
@@ -24003,7 +24013,7 @@ static void init_scalars(Scanner *s) {
   s->after_separator_row = false;
   s->blank_line_taken = false;
   s->metadata_gap = false;
-  s->missing_closers = 0;
+  s->missing_closers = s->absent_closers = 0;
   s->caption_gap = 0;
   s->line_blank = false;
   s->attribute_block_line = false;
@@ -24223,7 +24233,7 @@ unsigned tree_sitter_carve_external_scanner_serialize(void *payload,
   // The inline notes are an optimization: drop them rather than the state
   // when the buffer cannot hold them.
   bool bounded = (s->bounded_kinds & s->no_closer_kinds) != 0;
-  bool ahead = s->closer_ahead_kinds != 0 || bounded || s->unclosable_kinds;
+  bool ahead = s->closer_ahead_kinds != 0 || bounded || s->unclosable_kinds || s->absent_closers;
   // A probe that skipped an opaque atom containing `[` has a version-local
   // view of that atom. Serializing its answer makes otherwise equal parse
   // versions distinct and can select the wrong tree when they merge (#772).
@@ -24234,7 +24244,7 @@ unsigned tree_sitter_carve_external_scanner_serialize(void *payload,
                     s->close_none_ahead || s->note_code_span;
   bool link_tail = s->link_tail_note || s->link_tail_open_line || s->cut_tail_note;
   bool notes = (s->no_closer_kinds || ahead || link_tail || span_note || probe_note) &&
-               size + 4 + (link_tail ? 4 : 0) + (s->cut_tail_note ? 4 : 0) + (ahead ? 2 : 0) + (bounded ? 2 : 0) + (s->unclosable_kinds ? 2 : 0) + (span_note ? 6 : 0) + (plain_note ? 4 : 0) +
+               size + 4 + (link_tail ? 4 : 0) + (s->cut_tail_note ? 4 : 0) + (ahead ? 2 : 0) + (bounded ? 2 : 0) + (s->unclosable_kinds ? 2 : 0) + (s->absent_closers ? 2 : 0) + (span_note ? 6 : 0) + (plain_note ? 4 : 0) +
                    (probe_note ? 12 : 0) + (s->note_code_span ? 4 : 0) + (plus_extension ? 3 : 0) +
                    (row_extension ? 1 : 0) + (chain_extension ? 1 : 0) +
                    (caret_extension ? 2 : 0) + ext_bytes + 3 <=
@@ -24272,6 +24282,10 @@ unsigned tree_sitter_carve_external_scanner_serialize(void *payload,
       for (unsigned shift = 0; shift < 32; shift += 8)
         buffer[size++] = (char)(s->bracket_pair_span >> shift);
     }
+    if (s->absent_closers) {
+      buffer[size++] = (char)(s->absent_closers & 0xff);
+      buffer[size++] = (char)(s->absent_closers >> 8);
+    }
     if (s->unclosable_kinds) {
       buffer[size++] = (char)(s->unclosable_kinds & 0xff);
       buffer[size++] = (char)(s->unclosable_kinds >> 8);
@@ -24282,8 +24296,9 @@ unsigned tree_sitter_carve_external_scanner_serialize(void *payload,
     }
     if (ahead) {
       // Bit 15 says the bounded notes stand before this word, bit 14 that
-      // `unclosable_kinds` stands before those.
-      uint16_t word = s->closer_ahead_kinds | (bounded ? 1u << 15 : 0) | (s->unclosable_kinds ? 1u << 14 : 0);
+      // `unclosable_kinds` stands before those, bit 13 that `absent_closers` does.
+      uint16_t word = s->closer_ahead_kinds | (bounded ? 1u << 15 : 0) | (s->unclosable_kinds ? 1u << 14 : 0) |
+                      (s->absent_closers ? 1u << 13 : 0);
       buffer[size++] = (char)(word & 0xff);
       buffer[size++] = (char)(word >> 8);
     }
@@ -24458,7 +24473,8 @@ void tree_sitter_carve_external_scanner_deserialize(void *payload, char *buffer,
         s->closer_ahead_kinds = (uint16_t)((uint8_t)buffer[length - 2] | (uint8_t)buffer[length - 1] << 8);
         length -= 2;
         bool unclosable = (s->closer_ahead_kinds & 1u << 14) != 0;
-        s->closer_ahead_kinds &= ~(1u << 14);
+        bool absent = (s->closer_ahead_kinds & 1u << 13) != 0;
+        s->closer_ahead_kinds &= ~(3u << 13);
         if (s->closer_ahead_kinds & 1u << 15) {
           s->closer_ahead_kinds &= ~(1u << 15);
           if (length < 2) return;
@@ -24468,6 +24484,11 @@ void tree_sitter_carve_external_scanner_deserialize(void *payload, char *buffer,
         if (unclosable) {
           if (length < 2) return;
           s->unclosable_kinds = (uint16_t)((uint8_t)buffer[length - 2] | (uint8_t)buffer[length - 1] << 8);
+          length -= 2;
+        }
+        if (absent) {
+          if (length < 2) return;
+          s->absent_closers = (uint16_t)((uint8_t)buffer[length - 2] | (uint8_t)buffer[length - 1] << 8);
           length -= 2;
         }
       }
