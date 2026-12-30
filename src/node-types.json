@@ -459,6 +459,10 @@
           "named": true
         },
         {
+          "type": "typographic_sign",
+          "named": true
+        },
+        {
           "type": "underline",
           "named": true
         },
@@ -909,6 +913,10 @@
           "named": true
         },
         {
+          "type": "typographic_sign",
+          "named": true
+        },
+        {
           "type": "underline",
           "named": true
         },
@@ -1192,6 +1200,10 @@
         },
         {
           "type": "trailing_comment",
+          "named": true
+        },
+        {
+          "type": "typographic_sign",
           "named": true
         },
         {
@@ -2621,6 +2633,10 @@
           "named": true
         },
         {
+          "type": "typographic_sign",
+          "named": true
+        },
+        {
           "type": "underline",
           "named": true
         },
@@ -3303,6 +3319,10 @@
         },
         {
           "type": "trailing_comment",
+          "named": true
+        },
+        {
+          "type": "typographic_sign",
           "named": true
         },
         {
@@ -4152,6 +4172,10 @@
           "named": true
         },
         {
+          "type": "typographic_sign",
+          "named": true
+        },
+        {
           "type": "underline",
           "named": true
         },
@@ -4199,7 +4223,18 @@
   {
     "type": "table_header",
     "named": true,
-    "fields": {},
+    "fields": {
+      "attributes": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "table_row_attributes",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
       "required": false,
@@ -4218,7 +4253,18 @@
   {
     "type": "table_row",
     "named": true,
-    "fields": {},
+    "fields": {
+      "attributes": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "table_row_attributes",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
       "required": false,
@@ -4235,9 +4281,36 @@
     }
   },
   {
+    "type": "table_row_attributes",
+    "named": true,
+    "fields": {
+      "args": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "args",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "table_separator",
     "named": true,
-    "fields": {},
+    "fields": {
+      "attributes": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "table_row_attributes",
+            "named": true
+          }
+        ]
+      }
+    },
     "children": {
       "multiple": true,
       "required": false,
@@ -4459,6 +4532,10 @@
         },
         {
           "type": "trailing_comment",
+          "named": true
+        },
+        {
+          "type": "typographic_sign",
           "named": true
         },
         {
@@ -5063,6 +5140,10 @@
   },
   {
     "type": "trailing_comment",
+    "named": true
+  },
+  {
+    "type": "typographic_sign",
     "named": true
   },
   {

@@ -44,6 +44,48 @@ const headings = source => highlights.captures(parser.parse(source).rootNode)
 assert.deepEqual(headings('|= Sum |=< a|=|\n|=SUM(A1)| = xyz |\n'), ['= Sum ', '=< a', '=']);
 assert.deepEqual(headings('|a|\n+= text|\n'), []);
 
+// The last capture over a node's own range is the color an editor shows.
+const color = (source, text) => {
+  const tree = parser.parse(source);
+  assert.equal(tree.rootNode.hasError, false, source);
+  const found = highlights.captures(tree.rootNode)
+    .filter(c => c.node.text.trimEnd() === text && !/^(_|conceal|spell|nospell|none)/.test(c.name));
+  return found.at(-1)?.name;
+};
+for (const element of [
+  '/b/', '*b*', '{_b_}', '{~b~}', '{=b=}', '{^b^}', '{,b,}', '{+b+}', '{-b-}', '/*b*/',
+  '{# c #}', '^[n]', '[^n]', '[a](b)', '[a][b]', '[b][]', '![a](b)', '![a][b]', '![b][]',
+  ':kbd[x]', '<https://a.b>', '`x`', '$`x`', '!`x`', ':smile:', '[s]',
+]) {
+  const source = `a ${element}{.x #i k=v}{.y} b\n`;
+  assert.equal(color(source, '.x'), 'type', source);
+  assert.equal(color(source, '.y'), 'type', source);
+  assert.equal(color(source, '#i'), 'tag', source);
+  assert.equal(color(source, 'k'), 'property', source);
+  assert.equal(color(source, '{'), 'punctuation.bracket', source);
+}
+for (const text of ['x', '@bob', '#tag', '</#H>', '{% c %}', '{{ $v }}', '`x`{=html}', '[^[b]']) {
+  const source = `a ${text}{.x #i} b\n`;
+  assert.equal(color(source, '.x'), undefined, source);
+  assert.equal(color(source, '#i'), undefined, source);
+}
+for (const [source, text, name] of [
+  ['| a |{.x}\n', '.x', 'type'],
+  ['| a |{.x}\n', '{', 'punctuation.bracket'],
+  ['|= a | {.x}{#i} %% c\n', '#i', 'tag'],
+  ['{table}\n```csv\na,b\n```\n', 'table', 'attribute.builtin'],
+  ['{table}\n{{ d.csv @code:csv }}\n', 'table', 'attribute.builtin'],
+  ['{table}\n{{ d.csv @code:"csv" }}\n', 'table', 'attribute.builtin'],
+  ['{table}\n{{ d.crv }}\n', 'table', 'property'],
+  ['```csv {table}\na,b\n```\n', 'table', 'attribute.builtin'],
+  ['```js {table}\na,b\n```\n', 'table', 'property'],
+  ['- a\n+\nb\n', '+', 'punctuation.special'],
+  ['a (tm) b\n', '(tm)', 'string.special'],
+  ['a +- b\n', '+-', 'string.special'],
+  ['a ... b\n', '...', 'string.special'],
+  ['a -- b\n', '--', 'string.special'],
+]) assert.equal(color(source, text), name, `${source} ${text}`);
+
 has(objects, ':: term\n: body\n', 'block.inner', 'term', 'term\n');
 has(objects, ':: term\n: body\n', 'block.inner', 'definition', 'body\n');
 has(objects, ':: term\n: body\n', 'function.outer', 'definition_list', ':: term\n: body\n');

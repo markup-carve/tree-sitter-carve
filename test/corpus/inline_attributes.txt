@@ -1,0 +1,675 @@
+================================================================================
+An attribute block on strong and emphasis
+================================================================================
+
+a *b*{.x} /b/{.x} /*b*/{.x}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (inline_attribute
+      (args
+        (class)))
+    (emphasis
+      (emphasis_begin)
+      (content)
+      (emphasis_end))
+    (inline_attribute
+      (args
+        (class)))
+    (bold_italic
+      (bold_italic_begin)
+      (content)
+      (bold_italic_end))
+    (inline_attribute
+      (args
+        (class)))))
+
+================================================================================
+An attribute block on braced underline, strikethrough and highlight
+================================================================================
+
+a {_b_}{.x} {~b~}{.x} {=b=}{.x}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (underline
+      (underline_begin)
+      (content)
+      (underline_end))
+    (inline_attribute
+      (args
+        (class)))
+    (strikethrough
+      (strikethrough_begin)
+      (content)
+      (strikethrough_end))
+    (inline_attribute
+      (args
+        (class)))
+    (highlighted
+      (highlighted_begin)
+      (content)
+      (highlighted_end))
+    (inline_attribute
+      (args
+        (class)))))
+
+================================================================================
+An attribute block on superscript and subscript
+================================================================================
+
+a {^b^}{.x} {,b,}{.x}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (superscript
+      (superscript_begin)
+      (content)
+      (superscript_end))
+    (inline_attribute
+      (args
+        (class)))
+    (subscript
+      (subscript_begin)
+      (content)
+      (subscript_end))
+    (inline_attribute
+      (args
+        (class)))))
+
+================================================================================
+An attribute block on insert, delete and editorial comment
+================================================================================
+
+a {+b+}{.x} {-b-}{.x} {# c #}{.x}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (insert
+      (insert_begin)
+      (content)
+      (insert_end))
+    (inline_attribute
+      (args
+        (class)))
+    (delete
+      (delete_begin)
+      (content)
+      (delete_end))
+    (inline_attribute
+      (args
+        (class)))
+    (editorial_comment
+      (content))
+    (inline_attribute
+      (args
+        (class)))))
+
+================================================================================
+An attribute block on links
+================================================================================
+
+a [b](c){.x} [b][c]{.x} [b][]{.x}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_link
+      (link_text)
+      (inline_link_destination))
+    (inline_attribute
+      (args
+        (class)))
+    (full_reference_link
+      (link_text)
+      (link_label))
+    (inline_attribute
+      (args
+        (class)))
+    (collapsed_reference_link
+      (link_text))
+    (inline_attribute
+      (args
+        (class)))))
+
+================================================================================
+An attribute block on images
+================================================================================
+
+a ![b](c){width=3} ![b][c]{.x} ![b][]{.x}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_image
+      (image_description)
+      (inline_link_destination))
+    (inline_attribute
+      (args
+        (key_value
+          (key)
+          (value))))
+    (full_reference_image
+      (image_description)
+      (link_label))
+    (inline_attribute
+      (args
+        (class)))
+    (collapsed_reference_image
+      (image_description))
+    (inline_attribute
+      (args
+        (class)))))
+
+================================================================================
+An attribute block on an extension, a symbol and an autolink
+================================================================================
+
+a :kbd[b]{.x} :smile:{.x} <https://a.b>{.x}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))
+    (inline_attribute
+      (args
+        (class)))
+    (symbol)
+    (inline_attribute
+      (args
+        (class)))
+    (autolink)
+    (inline_attribute
+      (args
+        (class)))))
+
+================================================================================
+An attribute block on code, math and literal text
+================================================================================
+
+a `b`{.x} $`b`{.x} !`b`{.x}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (verbatim
+      (verbatim_marker_begin)
+      (content)
+      (verbatim_marker_end))
+    (inline_attribute
+      (args
+        (class)))
+    (math
+      (math_marker)
+      (math_marker_begin)
+      (content)
+      (math_marker_end))
+    (inline_attribute
+      (args
+        (class)))
+    (inline_literal
+      (literal_marker)
+      (literal_marker_begin)
+      (content)
+      (literal_marker_end))
+    (inline_attribute
+      (args
+        (class)))))
+
+================================================================================
+An attribute block on notes
+================================================================================
+
+a ^[b]{.x} [^b]{.x}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_note
+      (content))
+    (inline_attribute
+      (args
+        (class)))
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end))
+    (inline_attribute
+      (args
+        (class)))))
+
+================================================================================
+An attribute block behind an element: glued blocks
+================================================================================
+
+[x](y){.a}{.b} *b*{#i}{k=v}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_link
+      (link_text)
+      (inline_link_destination))
+    (inline_attribute
+      (args
+        (class))
+      (args
+        (class)))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (inline_attribute
+      (args
+        (identifier))
+      (args
+        (key_value
+          (key)
+          (value))))))
+
+================================================================================
+An attribute block behind an element: spaces inside the braces
+================================================================================
+
+*b*{ .x #i }
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (inline_attribute
+      (args
+        (class)
+        (identifier)))))
+
+================================================================================
+A mention, tag, raw inline, crossref and comment take no attributes
+================================================================================
+
+a @b{.x} #t{.x} `b`{=html}{.x} </#H>{.x} {% c %}{.x}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (mention)
+    (tag)
+    (raw_inline
+      (raw_inline_marker_begin)
+      (content)
+      (raw_inline_marker_end)
+      (raw_inline_attribute))
+    (auto_text_link)
+    (braced_comment
+      (content))))
+
+================================================================================
+An attribute block behind text is one atom
+================================================================================
+
+x{.c #t} (b){.c #t} {.c #t}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))
+
+================================================================================
+A malformed or empty block behind an element is text
+================================================================================
+
+*b*{.x .} *b*{} *b*{ } *b*{.a}{ }
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (inline_attribute
+      (args
+        (class)))))
+
+================================================================================
+Another braced form behind an element
+================================================================================
+
+*b*{_u_} *b*{=h=} *b*{+i+} *b*{% c %} *b*{==>} *b*{{ $v }}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (underline
+      (underline_begin)
+      (content)
+      (underline_end))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (highlighted
+      (highlighted_begin)
+      (content)
+      (highlighted_end))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (insert
+      (insert_begin)
+      (content)
+      (insert_end))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (braced_comment
+      (content))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (operator_run)
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (snippet_use
+      (snippet_name))))
+
+================================================================================
+C2-B-167: row attributes
+================================================================================
+
+|= a |{.x}
+| b | {#i}
+| c |{.a}{k="x|y"} %% note
+| d |{.x} e |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_header
+      (table_cell)
+      (table_row_attributes
+        (args
+          (class))))
+    (table_row
+      (table_cell)
+      (table_row_attributes
+        (args
+          (identifier))))
+    (table_row
+      (table_cell)
+      (table_row_attributes
+        (args
+          (class))
+        (args
+          (key_value
+            (key)
+            (value))))
+      (trailing_comment))
+    (table_row
+      (table_cell)
+      (table_cell
+        (table_cell_attributes
+          (args))))))
+
+================================================================================
+An empty block behind a row leaves no table
+================================================================================
+
+| a |{}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))
+
+================================================================================
+C2-I-117: the plus-minus and trademark signs
+================================================================================
+
+a +- b+-c 5+-3 (tm) a(tm) ((tm)) *+-* {++-+} {-+--}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (typographic_sign)
+    (typographic_sign)
+    (typographic_sign)
+    (typographic_sign)
+    (typographic_sign)
+    (typographic_sign)
+    (strong
+      (strong_begin)
+      (content
+        (typographic_sign))
+      (strong_end))
+    (insert
+      (insert_begin)
+      (content
+        (typographic_sign))
+      (insert_end))
+    (delete
+      (delete_begin)
+      (content
+        (typographic_sign))
+      (delete_end))))
+
+================================================================================
+C2-I-117: a plus-minus next to another plus or minus is text
+================================================================================
+
+C++-style -+- +-+ +-- ++-- {-a +-} {+a -+} (TM) (tm
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (en_dash)
+    (en_dash)
+    (delete
+      (delete_begin)
+      (content)
+      (delete_end))
+    (insert
+      (insert_begin)
+      (content)
+      (insert_end))))
+
+================================================================================
+C2-I-117: a link destination is no trademark sign
+================================================================================
+
+[a](tm)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_link
+      (link_text)
+      (inline_link_destination))))
+
+================================================================================
+C2-I-117: a plus-minus after a list marker opens no nested list
+================================================================================
+
+- +- x
+
++- y
+
+--------------------------------------------------------------------------------
+
+(document
+  (list
+    (list_item
+      (list_marker_dash)
+      (list_item_content
+        (paragraph
+          (typographic_sign)))))
+  (paragraph
+    (typographic_sign)))
+
+================================================================================
+A highlight behind an element whose text reads as attributes
+================================================================================
+
+*b*{= x=y=}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (highlighted
+      (highlighted_begin)
+      (content)
+      (highlighted_end))))
+
+================================================================================
+C2-I-028: a backslash leaves no attribute block
+================================================================================
+
+*b*{.r \x} [b]{.r \x}
+
+| a |{.r \x}
+| b |
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (backslash_escape)
+    (backslash_escape))
+  (paragraph
+    (backslash_escape))
+  (table
+    (table_row
+      (table_cell))))
+
+================================================================================
+C2-B-168: a comment behind a cell block that ends in a pipe is a cell
+================================================================================
+
+| a |{.r}{.s} %% note |
+| b |{.r} %% note |
+| c | {.r} %% note |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell
+        (trailing_comment)))
+    (table_row
+      (table_cell)
+      (table_cell
+        (table_cell_attributes
+          (args))))
+    (table_row
+      (table_cell)
+      (table_cell
+        (trailing_comment)))))
+
+================================================================================
+C2-I-117: a hyphen at the paragraph start is a neighbor too
+================================================================================
+
+-+- a
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))
+
+================================================================================
+C2-B-166: an escaped pipe at the end of a row comment closes no cell
+================================================================================
+
+| a | {.r} %% note \|
+| b |
+
+| a | %% note \|
+| b |
+
+| a |{.r} %% note \\|
+| b |
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (trailing_comment))
+  (table
+    (table_row
+      (table_cell)))
+  (paragraph
+    (trailing_comment))
+  (table
+    (table_row
+      (table_cell)))
+  (table
+    (table_row
+      (table_cell)
+      (table_cell
+        (table_cell_attributes
+          (args))
+        (backslash_escape)))
+    (table_row
+      (table_cell))))

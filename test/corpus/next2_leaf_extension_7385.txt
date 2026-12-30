@@ -268,7 +268,10 @@ std::vec[0] :a-[x] :a_[x] :ok[x] \::name[x]
       (content))
     (extension_inline
       (extension_marker_begin)
-      (content))))
+      (content))
+    (inline_attribute
+      (args
+        (class)))))
 
 ================================================================================
 7385: leaf empty label and empty brace suffix

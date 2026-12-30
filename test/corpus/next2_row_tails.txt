@@ -23,7 +23,10 @@ C2-B-167: a row with a row attribute one space after its pipe
 (document
   (table
     (table_row
-      (table_cell))))
+      (table_cell)
+      (table_row_attributes
+        (args
+          (class))))))
 
 ================================================================================
 C2-B-167: trailing comments after a row attribute and after a bare pipe
@@ -39,6 +42,9 @@ C2-B-167: trailing comments after a row attribute and after a bare pipe
     (table_row
       (table_cell)
       (table_cell)
+      (table_row_attributes
+        (args
+          (class)))
       (trailing_comment))
     (table_row
       (table_cell)
@@ -75,6 +81,9 @@ C2-B-167: a spaced row attribute and a trailing comment, then a row
   (table
     (table_row
       (table_cell)
+      (table_row_attributes
+        (args
+          (class)))
       (trailing_comment))
     (table_row
       (table_cell))))
@@ -158,4 +167,3 @@ C2-B-167: a quoted row with a trailing comment
         (block_quote_marker)
         (table_row
           (table_cell))))))
-

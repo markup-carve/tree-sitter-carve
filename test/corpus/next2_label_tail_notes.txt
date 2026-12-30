@@ -155,51 +155,61 @@ Labels behind an attribute in a long line
 
 (document
   (paragraph
+    (span
+      attribute: (inline_attribute))
+    (full_reference_link
+      text: (link_text)
+      label: (link_label))
+    attribute: (inline_attribute
+      (args
+        (class)))
     (inline_link
-      text: (link_text
-        (span
-          attribute: (inline_attribute))
-        (inline_link
-          text: (link_text
-            (inline_link
-              text: (link_text
-                (span
-                  content: (content)
-                  attribute: (inline_attribute
-                    (args
-                      (class)))))
-              destination: (inline_link_destination))
-            (inline_link
-              text: (link_text
-                (span
-                  content: (content)
-                  attribute: (inline_attribute
-                    (args
-                      (class)))))
-              destination: (inline_link_destination))
-            (inline_link
-              text: (link_text
-                (span
-                  content: (content)
-                  attribute: (inline_attribute
-                    (args
-                      (class)))))
-              destination: (inline_link_destination))
-            (inline_link
-              text: (link_text
-                (span
-                  content: (content)
-                  attribute: (inline_attribute
-                    (args
-                      (class)))))
-              destination: (inline_link_destination))
-            (full_reference_link
-              text: (link_text)
-              label: (link_label)))
-          destination: (inline_link_destination))
-        (full_reference_link
-          text: (link_text)
-          label: (link_label)))
+      text: (link_text)
+      destination: (inline_link_destination))
+    (full_reference_link
+      text: (link_text)
+      label: (link_label))
+    attribute: (inline_attribute
+      (args
+        (class)))
+    (inline_link
+      text: (link_text)
+      destination: (inline_link_destination))
+    (full_reference_link
+      text: (link_text)
+      label: (link_label))
+    attribute: (inline_attribute
+      (args
+        (class)))
+    (inline_link
+      text: (link_text)
+      destination: (inline_link_destination))
+    (full_reference_link
+      text: (link_text)
+      label: (link_label))
+    attribute: (inline_attribute
+      (args
+        (class)))
+    (inline_link
+      text: (link_text)
+      destination: (inline_link_destination))
+    (full_reference_link
+      text: (link_text)
+      label: (link_label))
+    attribute: (inline_attribute
+      (args
+        (class)))
+    (inline_link
+      text: (link_text)
+      destination: (inline_link_destination))
+    (full_reference_link
+      text: (link_text)
+      label: (link_label))
+    attribute: (inline_attribute
+      (args
+        (class)))
+    (inline_link
+      text: (link_text)
       destination: (inline_link_destination))
     (full_reference_link
       text: (link_text)
@@ -224,50 +234,63 @@ Labels behind extensions in a long cell
           (extension_marker_begin)
           content: (content))
         (full_reference_link
-          text: (link_text
-            (span
-              content: (content)
-              attribute: (inline_attribute
-                (args
-                  (class))))
-            (footnote_reference
-              (footnote_marker_begin)
-              (reference_label)
-              (footnote_marker_end))
-            (extension_inline
-              (extension_marker_begin)
-              content: (content))
-            (full_reference_link
-              text: (link_text)
-              label: (link_label))
-            (footnote_reference
-              (footnote_marker_begin)
-              (reference_label)
-              (footnote_marker_end))
-            (extension_inline
-              (extension_marker_begin)
-              content: (content))
-            (full_reference_link
-              text: (link_text)
-              label: (link_label))
-            (footnote_reference
-              (footnote_marker_begin)
-              (reference_label)
-              (footnote_marker_end))
-            (extension_inline
-              (extension_marker_begin)
-              content: (content))
-            (full_reference_link
-              text: (link_text)
-              label: (link_label))
-            (footnote_reference
-              (footnote_marker_begin)
-              (reference_label)
-              (footnote_marker_end))
-            (extension_inline
-              (extension_marker_begin)
-              content: (content)))
+          text: (link_text)
           label: (link_label))
+        attribute: (inline_attribute
+          (args
+            (class)))
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end))
+        (extension_inline
+          (extension_marker_begin)
+          content: (content))
+        (full_reference_link
+          text: (link_text)
+          label: (link_label))
+        attribute: (inline_attribute
+          (args
+            (class)))
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end))
+        (extension_inline
+          (extension_marker_begin)
+          content: (content))
+        (full_reference_link
+          text: (link_text)
+          label: (link_label))
+        attribute: (inline_attribute
+          (args
+            (class)))
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end))
+        (extension_inline
+          (extension_marker_begin)
+          content: (content))
+        (full_reference_link
+          text: (link_text)
+          label: (link_label))
+        attribute: (inline_attribute
+          (args
+            (class)))
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end))
+        (extension_inline
+          (extension_marker_begin)
+          content: (content))
+        (full_reference_link
+          text: (link_text)
+          label: (link_label))
+        attribute: (inline_attribute
+          (args
+            (class)))
         (footnote_reference
           (footnote_marker_begin)
           (reference_label)

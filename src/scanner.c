@@ -379,10 +379,13 @@ typedef enum {
   IMAGE_TEXT_MARK_BEGIN,
   IMAGE_TEXT,
   AUTOLINK_BODY_AHEAD,
+  INLINE_ATTRIBUTE_BEGIN,
+  TYPOGRAPHIC_SIGN,
+  TABLE_ROW_ATTRIBUTE_BEGIN,
 } TokenType;
 
 // The size of `valid_symbols`, for the copies that edit one entry.
-#define EXTERNAL_TOKEN_COUNT (AUTOLINK_BODY_AHEAD + 1)
+#define EXTERNAL_TOKEN_COUNT (TABLE_ROW_ATTRIBUTE_BEGIN + 1)
 
 // The different blocks in Carve that we track,
 // in order to match or close them properly.
@@ -5218,7 +5221,14 @@ static bool scan_marker_attribute(Scanner *s, TSLexer *lexer) {
   return true;
 }
 
+/// A declined `+` reader leaves the lexer behind the `+`: what follows is text.
+static bool past_declined_plus(const Scanner *s, const TSLexer *lexer) {
+  return lexer->advance != bracket_probe_advance && s->host_advances == 1 &&
+         s->host_previous == '+';
+}
+
 static bool scan_bullet_list_marker(Scanner *s, TSLexer *lexer, char marker) {
+  if (past_declined_plus(s, lexer)) return false;
   s->marker_bare_dot = false;
   if (lexer->lookahead != marker) {
     return false;
@@ -9977,9 +9987,15 @@ static RowComment scan_row_comment(Scanner *s, TSLexer *lexer) {
   if (lexer->lookahead != '%') return ROW_COMMENT_NONE;
   bool pipe = false, last_pipe = false;
   while (!at_line_end(lexer) && !lexer->eof(lexer)) {
+    // An escaped pipe closes no cell (C2-B-166).
+    bool escape = lexer->lookahead == '\\';
     if (lexer->lookahead == '|') pipe = last_pipe = true;
     else if (lexer->lookahead != ' ' && lexer->lookahead != '\t') last_pipe = false;
     advance(s, lexer);
+    if (escape && (lexer->lookahead == '|' || lexer->lookahead == '\\')) {
+      pipe = pipe || lexer->lookahead == '|';
+      advance(s, lexer);
+    }
   }
   if (!pipe) return ROW_COMMENT_TAIL;
   return last_pipe ? ROW_COMMENT_CELL : ROW_COMMENT_TEXT;
@@ -10060,6 +10076,19 @@ static bool scan_separator_row(Scanner *s, TSLexer *lexer) {
   return at_line_end(lexer) || lexer->eof(lexer);
 }
 
+/// One or more glued attribute blocks, each with an item. With `brace_read`
+/// the first `{` is already behind the lexer.
+static bool scan_row_attribute_run(Scanner *s, TSLexer *lexer, bool brace_read) {
+  do {
+    s->attribute_items = 0;
+    bool valid = brace_read ? scan_inline_attribute_body(s, lexer)
+                            : scan_valid_inline_attribute(s, lexer);
+    if (!valid || s->attribute_items == 0) return false;
+    brace_read = false;
+  } while (lexer->lookahead == '{');
+  return true;
+}
+
 static bool scan_table_row(Scanner *s, TSLexer *lexer, TokenType *row_type,
                            bool *one_cell_continues) {
   if (s->state & STATE_TABLE_SEPARATOR_NEXT) {
@@ -10114,28 +10143,29 @@ static bool scan_table_row(Scanner *s, TSLexer *lexer, TokenType *row_type,
     // 248-an-attribute-name-admits-no-colon-3).
     // A malformed block is cell content (`|{???} a |` is a cell in carve-js);
     // a malformed ROW attribute leaves an unterminated cell, so the row fails.
+    s->attribute_items = 0;
     if (attr_after_pipe && !scan_valid_inline_attribute(s, lexer)) {
       attr_after_pipe = false;
       tail_content = true;
     } else if (attr_after_pipe) {
+      bool row_run = s->attribute_items > 0;
+      if (cell_count > 0 && row_run && lexer->lookahead == '{') {
+        row_run = scan_row_attribute_run(s, lexer, false);
+      }
       bool spaced = false;
       while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
         advance(s, lexer);
         spaced = true;
       }
-      if (at_line_end(lexer) || lexer->eof(lexer)) {
-        break;
-      }
-      if (cell_count > 0 && spaced) {
+      bool row_ends = at_line_end(lexer) || lexer->eof(lexer);
+      if (row_ends && row_run) break;
+      if (cell_count > 0 && spaced && row_run) {
         row_comment = scan_row_comment(s, lexer);
-        if (row_comment == ROW_COMMENT_TAIL) break;
-        if (row_comment != ROW_COMMENT_NONE) {
-          row_comment = ROW_COMMENT_TEXT;
-          break;
-        }
+        // A pipe that ends the comment closes a cell, `| a |{.x} %% b |`.
+        if (row_comment != ROW_COMMENT_NONE) break;
       }
       // A spaced brace block is cell text, not the cell's own attribute.
-      if (gap > 0) {
+      if (gap > 0 || row_ends) {
         attr_after_pipe = false;
         tail_content = true;
       }
@@ -11447,6 +11477,26 @@ static uint8_t next_attached_row_prefix(Scanner *s, TSLexer *lexer,
 }
 
 static bool caption_comment_line_ahead(Scanner *s, TSLexer *lexer);
+
+/// Is only blank space or a trailing line comment left behind a row attribute
+/// (C2-B-167)? A comment holding a pipe is no tail (C2-B-168).
+static bool row_attribute_ends_row(Scanner *s, TSLexer *lexer) {
+  bool gap = false;
+  while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
+    advance(s, lexer);
+    gap = true;
+  }
+  if (gap && lexer->lookahead == '%') {
+    advance(s, lexer);
+    if (lexer->lookahead != '%') return false;
+    while (!at_line_end(lexer) && !lexer->eof(lexer)) {
+      if (lexer->lookahead == '|') return false;
+      advance(s, lexer);
+    }
+  }
+  return at_line_end(lexer) || lexer->eof(lexer);
+}
+
 static bool parse_table_end_newline(Scanner *s, TSLexer *lexer,
                                     const bool *valid_symbols) {
   Block *top = peek_block(s);
@@ -11464,16 +11514,15 @@ static bool parse_table_end_newline(Scanner *s, TSLexer *lexer,
     gap = true;
   }
 
-  // A row attribute block may be glued to the row's closing pipe:
-  // `| a | b |{.head}`. Validate the attribute with the same payload grammar
-  // as inline/block attributes, then fold it into the row-end token (its
-  // payload is part of the token span). An invalid attribute (`|{not!}`) is
-  // refused so it is not silently swallowed.
+  // A row attribute may be glued to the row's closing pipe:
+  // `| a | b |{.head}`. The token is its `{`; the probe reads on, because a
+  // cell's own block (`| a |{.x} b |`) starts at the same place.
   if (lexer->lookahead == '{') {
-    if (!scan_valid_inline_attribute(s, lexer)) {
-      return false;
-    }
-    gap = false;
+    if (!valid_symbols[TABLE_ROW_ATTRIBUTE_BEGIN] || valid_symbols[ERROR]) return false;
+    advance(s, lexer);
+    mark_end(s, lexer);
+    lexer->result_symbol = TABLE_ROW_ATTRIBUTE_BEGIN;
+    return scan_row_attribute_run(s, lexer, true) && row_attribute_ends_row(s, lexer);
   }
 
   // A trailing line comment after whitespace is its own token (C2-B-167); a
@@ -15833,12 +15882,6 @@ static bool scan_inline_attribute_body(Scanner *s, TSLexer *lexer) {
     case '}':
       advance(s, lexer);
       return true;
-    case '\\':
-      advance(s, lexer);
-      // A backslash escapes no line break (C2-I-028).
-      if (at_line_end(lexer) || lexer->eof(lexer)) return false;
-      advance(s, lexer);
-      break;
     case '.':
       advance(s, lexer);
       if (!scan_explicit_identifier(s, lexer)) {
@@ -20768,7 +20811,8 @@ static bool keeps_inline_notes(TokenType token) {
   case LANGUAGE_ATTRIBUTE: case IN_FALLBACK: case BRACED_FALLBACK:
   case BOLD_ITALIC_MARK_BEGIN: case BOLD_ITALIC_END: case LITERAL_RUN:
   case BOLD_ITALIC_STAR: case ATTRIBUTE_MARK_BEGIN: case ATTRIBUTED_SPAN_MARK_BEGIN:
-  case BOLD_ITALIC_LITERAL_LT: case INLINE_ATTRIBUTE_CONTINUE:
+  case BOLD_ITALIC_LITERAL_LT: case INLINE_ATTRIBUTE_CONTINUE: case INLINE_ATTRIBUTE_BEGIN:
+  case TYPOGRAPHIC_SIGN:
   case BOLD_ITALIC_OPEN_CHECK: case BOLD_ITALIC_SCOPED_OPEN_CHECK:
   case BOLD_ITALIC_LITERAL_OPEN_CHECK: case EMPHASIS_COMBINED_MARK_BEGIN:
   case STRONG_QUALIFIED_MARK_BEGIN: case BOLD_ITALIC_LITERAL_STAR:
@@ -20892,6 +20936,80 @@ static bool opener_attribute_run_ends_line(Scanner *s, TSLexer *lexer,
   s->attribute_saw_table = saw_table;
   s->attribute_block_line = block_line;
   return ok;
+}
+
+static bool braced_open(Scanner *s, InlineType kind) {
+  Inline *open = find_inline_in_scope(s, kind);
+  return open != NULL && (open->flags & INLINE_BRACED) != 0;
+}
+
+/// `(tm)`, and `+-` where neither neighbor is another `+` or `-` (C2-I-117).
+/// A longer run is handed over as text, since no later call can see what stood
+/// before it. Asked only once every other reading has declined the character.
+static bool scan_typographic_sign(Scanner *s, TSLexer *lexer, const bool *valid_symbols,
+                                  int32_t first) {
+  if (!valid_symbols[TYPOGRAPHIC_SIGN] || !valid_symbols[LITERAL_RUN] || valid_symbols[ERROR])
+    return false;
+  // The readers of a list marker and of a closer leave the lexer behind the one
+  // or two marks they declined.
+  uint32_t read = s->host_advances;
+  bool plus_behind_dash = read == 2 && first == '-' && s->host_previous == '+';
+  if (read > 1 && !plus_behind_dash) return false;
+  if (read == 1 && first != '+' && first != '-') return false;
+  TokenType token = TYPOGRAPHIC_SIGN;
+  if (first == '(') {
+    for (const char *c = "(tm)"; *c; ++c) {
+      if (lexer->lookahead != *c) return false;
+      advance(s, lexer);
+    }
+    mark_end(s, lexer);
+  } else if (first == '+' || first == '-') {
+    if (read == 0) advance(s, lexer);
+    int32_t second = plus_behind_dash ? '+' : lexer->lookahead;
+    if (second != '+' && (first == '-' || second != '-')) return false;
+    if (plus_behind_dash) {
+      if (lexer->lookahead != '-') return false;
+    } else {
+      mark_end(s, lexer);
+      advance(s, lexer);
+    }
+    int32_t third = lexer->lookahead;
+    if (third == '}' && braced_open(s, second == '+' ? INSERT : DELETE)) {
+      // The second mark belongs to the closer.
+      token = LITERAL_RUN;
+    } else if (first == '+' && second == '-') {
+      mark_end(s, lexer);
+      if (third == '+' || third == '-') {
+        advance(s, lexer);
+        if (lexer->lookahead != '}' || !braced_open(s, third == '+' ? INSERT : DELETE)) {
+          // `+--` is a plus before a dash.
+          if (third == '-') return false;
+          token = LITERAL_RUN;
+        }
+      }
+    } else {
+      token = LITERAL_RUN;
+    }
+    // The rest of a mixed run, short of a dash and of a closer's mark.
+    while (token == LITERAL_RUN && (lexer->lookahead == '+' || lexer->lookahead == '-')) {
+      int32_t mark = lexer->lookahead;
+      mark_end(s, lexer);
+      advance(s, lexer);
+      if (mark == '-' && lexer->lookahead == '-') break;
+      if (lexer->lookahead != '}') mark_end(s, lexer);
+    }
+  } else {
+    return false;
+  }
+  uint16_t generation = s->parse_generation;
+  tree_sitter_carve_external_scanner_deserialize(s, s->entry_state, s->entry_length);
+  s->parse_generation = generation;
+  if (!HAS_NO_COMBINED_CLOSER(s)) {
+    s->after_closer_char = 0;
+    s->after_closer_col = 0;
+  }
+  lexer->result_symbol = token;
+  return true;
 }
 
 bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
@@ -21029,6 +21147,7 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
   s->read_mid_line = false;
   s->read_past_quote = false;
   s->behind_internal_opener = false;
+  int32_t entry_char = lexer->lookahead;
   bool found = scan(s, lexer, symbols);
   // The scan read past exactly one space to a word: hand that space over.
   if (mid_line_start && !found && (s->read_mid_line || s->read_past_quote) && s->col_base == 0 &&
@@ -21046,6 +21165,7 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
     lexer->result_symbol = MID_LINE_SPACE;
     return true;
   }
+  if (!found && scan_typographic_sign(s, lexer, valid_symbols, entry_char)) found = true;
   if (s->note_here && !scan_right_behind(s, lexer, valid_symbols, &found, closer_char, closer_col)) return true;
   if (found && s->attribute_id_pending) {
     TokenType token = (TokenType)lexer->result_symbol;
@@ -21846,8 +21966,8 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   }
 
   // Decide continuations before consuming a malformed group's opening brace.
-  if (valid_symbols[INLINE_ATTRIBUTE_CONTINUE] && !valid_symbols[ERROR] &&
-      lexer->lookahead == '{') {
+  if ((valid_symbols[INLINE_ATTRIBUTE_CONTINUE] || valid_symbols[INLINE_ATTRIBUTE_BEGIN]) &&
+      !valid_symbols[ERROR] && lexer->lookahead == '{') {
     // The continuation is an empty check ahead of the brace, so a declined one
     // can still end the attribute here.
     mark_end(s, lexer);
@@ -21859,8 +21979,18 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       lexer->result_symbol = BRACED_COMMENT_BEGIN;
       return true;
     }
-    if (scan_inline_attribute_body(s, lexer)) {
-      lexer->result_symbol = INLINE_ATTRIBUTE_CONTINUE;
+    bool equals = lexer->lookahead == '=';
+    if (equals && valid_symbols[INLINE_ATTRIBUTE_BEGIN]) {
+      advance(s, lexer);
+      // `{=html}` behind code is the internal lexer's raw marker.
+      if (carve_is_alnum_ascii(lexer->lookahead)) return false;
+    }
+    // C2-I-040: only a bracket pair's span takes a block without an item.
+    s->attribute_items = 0;
+    if (!equals && scan_inline_attribute_body(s, lexer) &&
+        (valid_symbols[INLINE_ATTRIBUTE_CONTINUE] || s->attribute_items > 0)) {
+      lexer->result_symbol = valid_symbols[INLINE_ATTRIBUTE_CONTINUE]
+          ? INLINE_ATTRIBUTE_CONTINUE : INLINE_ATTRIBUTE_BEGIN;
       return true;
     }
     // After node reuse the brace is read in the goto state, where no
@@ -23233,6 +23363,9 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     if (valid_symbols[closing_token] &&
         parse_span_end(s, lexer, closing_span->type, closing_token)) return true;
   }
+
+  // The `-` of `- +- x` is no marker.
+  if (past_declined_plus(s, lexer) && lexer->lookahead == '-') return false;
 
   // Set by a block probe that declines after consuming a pure marker run; see
   // the contract on `parse_list_marker_or_thematic_break`.
