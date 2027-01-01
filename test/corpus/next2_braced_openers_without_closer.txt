@@ -1,0 +1,18 @@
+================================================================================
+C2-I-060: a braced opener that opens nothing closes no span before it
+================================================================================
+*a{* b
+
+/a{/ b
+
+*a{* b*}
+---
+
+(document
+  (paragraph)
+  (paragraph)
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))
