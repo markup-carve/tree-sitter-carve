@@ -1,0 +1,38 @@
+=======================================================
+C2-B-169, C2-I-087: a footnote label ends with its cell
+=======================================================
+| *a [^b | c] d* |
+---
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell))))
+
+=====================================================
+C2-B-169, C2-I-089: an inline note ends with its cell
+=====================================================
+| ^[a | b] |
+| ^[a `|` b] |
+| ^[a \| b] |
+---
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell))
+    (table_row
+      (table_cell
+        (inline_note
+          (content
+            (verbatim
+              (verbatim_marker_begin)
+              (content)
+              (verbatim_marker_end))))))
+    (table_row
+      (table_cell
+        (inline_note
+          (content
+            (backslash_escape)))))))

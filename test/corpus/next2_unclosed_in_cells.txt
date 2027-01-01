@@ -150,7 +150,7 @@ A span in an extension takes the closer of a note open around it
               (strong_end))))))))
 
 ================================================================================
-A long cell goes on behind a pipe in an inline note
+C2-B-223: a long cell ends at a pipe behind a note opener
 ================================================================================
 | *a aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ^[a|b] *x* |
 
@@ -159,9 +159,8 @@ A long cell goes on behind a pipe in an inline note
 (document
   (table
     (table_row
+      (table_cell)
       (table_cell
-        (inline_note
-          (content))
         (strong
           (strong_begin)
           (content)
@@ -223,7 +222,7 @@ A label holds the pipe behind a long cell
           (strong_end))))))
 
 ================================================================================
-A note open before a long cell holds a pipe
+C2-B-223: a note opener before a long cell holds no pipe
 ================================================================================
 | ^[AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA *a|b] *x* |
 
@@ -232,9 +231,8 @@ A note open before a long cell holds a pipe
 (document
   (table
     (table_row
+      (table_cell)
       (table_cell
-        (inline_note
-          (content))
         (strong
           (strong_begin)
           (content)
