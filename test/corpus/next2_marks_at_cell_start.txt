@@ -1,0 +1,44 @@
+=======================================================================
+C2-I-047: an unclosed star leaves a span right behind the next pipe open
+=======================================================================
+| *a |*x* |
+| /a |/x/ |
+---
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))
+    (table_row
+      (table_cell)
+      (table_cell
+        (emphasis
+          (emphasis_begin)
+          (content)
+          (emphasis_end))))))
+
+=======================================================
+C2-I-047: an unclosed slash and two cells behind it
+=======================================================
+| /a |*x* |/y/ |
+---
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end)))
+      (table_cell
+        (emphasis
+          (emphasis_begin)
+          (content)
+          (emphasis_end))))))
