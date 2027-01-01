@@ -18,7 +18,7 @@ class BdistWheel(bdist_wheel):
     def get_tag(self):
         python, abi, platform = super().get_tag()
         if python.startswith("cp"):
-            python, abi = "cp38", "abi3"
+            python, abi = "cp39", "abi3"
         return python, abi, platform
 
 
@@ -42,7 +42,7 @@ setup(
                 ["-std=c11"] if system() != 'Windows' else []
             ),
             define_macros=[
-                ("Py_LIMITED_API", "0x03080000"),
+                ("Py_LIMITED_API", "0x03090000"),
                 ("PY_SSIZE_T_CLEAN", None)
             ],
             include_dirs=["src"],

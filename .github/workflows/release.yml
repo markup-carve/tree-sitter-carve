@@ -606,7 +606,7 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
-      # pyproject.toml already carries [tool.cibuildwheel] with build = "cp38-*",
+      # pyproject.toml already carries [tool.cibuildwheel] with build = "cp39-*",
       # so the wheel matrix is the configuration's own intent rather than a
       # choice made here.
       - uses: pypa/cibuildwheel@v2.21
