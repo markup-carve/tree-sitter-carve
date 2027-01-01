@@ -5,7 +5,7 @@ typedef struct TSLanguage TSLanguage;
 TSLanguage *tree_sitter_carve(void);
 
 static PyObject* _binding_language(PyObject *self, PyObject *args) {
-    return PyLong_FromVoidPtr(tree_sitter_carve());
+    return PyCapsule_New(tree_sitter_carve(), "tree_sitter.Language", NULL);
 }
 
 static PyMethodDef methods[] = {
