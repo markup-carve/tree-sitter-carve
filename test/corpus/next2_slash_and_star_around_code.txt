@@ -45,3 +45,30 @@ C2-I-119: an unclosed code run is text for the combined closer probe
           (content)
           (strong_end)))
       (table_cell))))
+
+============================================================================
+C2-I-047: a star before a space forms no pair at a closer behind an open run
+============================================================================
+/* b`*/
+
+/* {k="["}`]*/
+
+/* b` c/
+---
+
+(document
+  (paragraph
+    (emphasis
+      (emphasis_begin)
+      (content)
+      (emphasis_end)))
+  (paragraph
+    (emphasis
+      (emphasis_begin)
+      (content)
+      (emphasis_end)))
+  (paragraph
+    (emphasis
+      (emphasis_begin)
+      (content)
+      (emphasis_end))))
