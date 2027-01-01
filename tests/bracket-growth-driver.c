@@ -31,6 +31,9 @@ typedef struct {
   // Multiplies both sizes, for a path that is quadratic only over a large
   // constant. 0 means 1.
   size_t scale;
+  // Its own limit, for a shape that is quadratic and may not grow faster.
+  // 0 means RATIO_LIMIT.
+  double limit;
 } Shape;
 
 static const Shape SHAPES[] = {
@@ -203,6 +206,8 @@ static const Shape SHAPES[] = {
     {"braced insert openers before open footnote labels", "", "{+[^a ", "+}\n"},
     {"open footnote labels before one star", "*a ", "[^a ", "*\n"},
     {"open footnote labels behind words before one star", "*a ", "x [^a", "*\n"},
+    {"braced openers before slashes and stars", "{+a ", "/*a {*", "\n", .limit = 16},
+    {"braced openers before slashes and stars in a cell", "| ", "x {+a /*a ", " |\n", .limit = 16},
     {"a long word before a period", "See ", "abc123def0", ".pdf\n"},
     // Words of 260 characters, the scanner's LONG_WORD and more.
     {"long words joined by periods (#844)", "",
@@ -265,7 +270,7 @@ static bool grows_too_fast(TSParser *parser, const Shape *shape) {
   uint64_t small_work = parse_work(parser, small, small_length);
   uint64_t large_work = parse_work(parser, large, large_length);
   double ratio = (double)large_work / (double)small_work;
-  bool over = ratio > RATIO_LIMIT;
+  bool over = ratio > (shape->limit ? shape->limit : RATIO_LIMIT);
   printf("%s %-30s %zuk %10.3f M  %zuk %10.3f M  ratio %5.2f\n", over ? "FAIL" : "ok  ",
          shape->name, SMALL * scale / 1000, small_work / 1e6, LARGE * scale / 1000,
          large_work / 1e6, ratio);

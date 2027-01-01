@@ -15914,6 +15914,27 @@ static bool probe_braced_closer_ahead(Scanner *s, TSLexer *lexer, char marker, B
   return closer;
 }
 
+// Whether a mark and a `}` follow before a blank line or the row's end, in code
+// or a bracket too: with none, no braced span of the kind closes.
+static bool raw_braced_closer_ahead(Scanner *s, BracketProbe *probe, char marker) {
+  TSLexer *lexer = &probe->lexer;
+  Block *row = find_block(s, TABLE_ROW);
+  bool one_line = row && !(row->flags & BLOCK_FLAG_TABLE_ROW_CONTINUES);
+  while (!lexer->eof(lexer)) {
+    int32_t c = lexer->lookahead;
+    if (at_line_end(lexer)) {
+      if (one_line) return false;
+      consume_line_end(s, lexer);
+      consume_whitespace(s, lexer);
+      if (at_line_end(lexer)) return false;
+      continue;
+    }
+    advance(s, lexer);
+    if (c == marker && lexer->lookahead == '}') return true;
+  }
+  return false;
+}
+
 static bool braced_closer_ahead(Scanner *s, TSLexer *lexer, char marker) {
   // Inside another probe, pass it on so a closer found in an open bracket run
   // can leave the probe standing on it.
@@ -22533,6 +22554,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     bool opener_has_content = true;
     bool strong_opener_has_content = true;
     bool enclosing_closer = false;
+    uint16_t unclosed_braced = 0, asked_braced = 0;
     while (!lexer->eof(lexer)) {
       if (at_line_end(lexer)) {
         if (!plain_prefix_end_column) plain_prefix_end_column = line_column(s, lexer);
@@ -22710,13 +22732,18 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
           bool raw_closer = s->combined_raw_closer, raw_strong_closer = s->combined_raw_strong_closer;
           // A star before a space opens nothing, so no pair of it closes in the span.
           if (!opener_has_content) s->combined_raw_strong_closer = true;
-          if (braced_closer_ahead(s, lexer, marker)) {
+          uint16_t kind = (uint16_t)(1 << (strchr("*/_~=^,+-", marker) - "*/_~=^,+-"));
+          if (!(unclosed_braced & kind) && braced_closer_ahead(s, lexer, marker)) {
             advance(s, lexer);
             previous = 'x';
             ++characters;
             continue;
           }
           // A mark behind a brace that opens nothing is part of its text (C2-I-060).
+          bracket_probe_rewind(&decision_probe, brace_restart + 1);
+          // Each later opener of the kind would read on to the end again.
+          if (!(asked_braced & kind) && !raw_braced_closer_ahead(s, &decision_probe, marker)) unclosed_braced |= kind;
+          asked_braced |= kind;
           bracket_probe_rewind(&decision_probe, brace_restart + 1);
           s->col_base = brace_base;
           s->combined_raw_closer = raw_closer;
