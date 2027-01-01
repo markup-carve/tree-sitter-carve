@@ -898,9 +898,6 @@ typedef struct {
   int32_t host_previous;
   // Transient: the character behind the scan's first one, zero while unread.
   int32_t host_second;
-  // The character the host would stand at had `cut_text_differs` not read on.
-  int32_t host_stood;
-  bool host_read_on;
   int32_t host_previous_at_mark;
   bool host_marked;
   bool host_crossed_line;
@@ -3785,8 +3782,7 @@ typedef struct {
   // The note on the text behind that closer, or `CLOSER_BY_COLUMN`.
   uint8_t cut_text;
   // Characters `cut_text_differs` buffered behind the ones the probe has read.
-  // Only where the caller asks nothing of the host's place afterwards, or asks
-  // `host_stood`.
+  // Only where the caller asks nothing of the host's place afterwards.
   bool reads_ahead;
   uint32_t ahead;
   uint32_t cut_newlines, cut_column;
@@ -18061,8 +18057,6 @@ static bool bare_closer_skips_brackets_noting(Scanner *s, TSLexer *lexer, char b
   while (probe.tail_short && probe.characters.size <= LONG_PAIRED_PROBE && !probe.lexer.eof(&probe.lexer) &&
          !at_line_end(&probe.lexer)) advance(s, &probe.lexer);
   s->probe_reach = probe.characters.size;
-  s->host_read_on = probe.ahead;
-  s->host_stood = probe.characters.contents[probe.characters.size - 1].character;
   array_delete(&probe.characters);
   return closer;
 }
@@ -19026,9 +19020,10 @@ static bool note_declines(Scanner *s, uint8_t marker, int32_t next) {
 // The note an empty fallback leaves behind a declined bare opener, written as
 // a closer writes its own: only a delimiter right behind reads it, and a
 // column in an empty token goes stale when node reuse shifts it along the row.
-static void note_behind_fallback(Scanner *s, TSLexer *lexer, uint8_t marker) {
+// `c` is the character at the token: the probe has moved the lexer, in a row
+// perhaps onto the first character of the next cell.
+static void note_behind_fallback(Scanner *s, TSLexer *lexer, uint8_t marker, int32_t c) {
   InlineType following;
-  int32_t c = s->host_read_on ? s->host_stood : lexer->lookahead;
   bool delimiter = is_bare_delim_kind(c, &following);
   bool next = delimiter && !note_declines(s, marker, c);
   // An unused read still warms the host's column for the line-start check of
@@ -21176,7 +21171,6 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
   s->host_newlines_at_mark = 0;
   s->host_advances = 0;
   s->host_second = 0;
-  s->host_read_on = false;
   s->host_line_chars = 0;
   s->column_read_known = false;
   s->host_columns_lost = false;
@@ -22029,6 +22023,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   if (valid_symbols[EMPHASIS_QUALIFIED_MARK_BEGIN] && !valid_symbols[ERROR] &&
       (s->state & STATE_BARE_SPAN_OPENER) && lexer->lookahead != '*') {
     defer_column(s);
+    int32_t following = lexer->lookahead;
     mark_end(s, lexer);
     bool real_symbols[EXTERNAL_TOKEN_COUNT];
     memcpy(real_symbols, valid_symbols, sizeof(real_symbols));
@@ -22037,7 +22032,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       return true;
     s->state &= ~STATE_BARE_SPAN_OPENER;
     if (!valid_symbols[IN_FALLBACK]) return false;
-    note_behind_fallback(s, lexer, '/');
+    note_behind_fallback(s, lexer, '/', following);
     push_phantom(s);
     lexer->result_symbol = IN_FALLBACK;
     return true;
@@ -22045,6 +22040,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   if (valid_symbols[STRONG_QUALIFIED_MARK_BEGIN] && !valid_symbols[ERROR] &&
       (s->state & STATE_BARE_SPAN_OPENER)) {
     defer_column(s);
+    int32_t following = lexer->lookahead;
     mark_end(s, lexer);
     bool real_symbols[EXTERNAL_TOKEN_COUNT];
     memcpy(real_symbols, valid_symbols, sizeof(real_symbols));
@@ -22054,7 +22050,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       return true;
     s->state &= ~STATE_BARE_SPAN_OPENER;
     if (!valid_symbols[IN_FALLBACK]) return false;
-    note_behind_fallback(s, lexer, '*');
+    note_behind_fallback(s, lexer, '*', following);
     push_phantom(s);
     lexer->result_symbol = IN_FALLBACK;
     return true;
@@ -24034,7 +24030,6 @@ static void init_scalars(Scanner *s) {
   s->comment_one_line = false;
   s->host_advances = 0;
   s->host_second = 0;
-  s->host_read_on = false;
   s->deferred_column_pending = false;
   s->deferred_column_known = false;
   s->host_jumped = false;
