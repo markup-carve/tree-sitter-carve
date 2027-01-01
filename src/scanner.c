@@ -16694,7 +16694,15 @@ static bool heading_line_continues(Scanner *s, BracketProbe *probe, uint16_t ind
   return !ends;
 }
 
-// Whether the `[` at `at` opens the payload of an extension, `:name[`.
+// Whether an odd run of backslashes stands before the character at `at`.
+static bool probe_escaped(const BracketProbe *probe, uint32_t at) {
+  uint32_t escapes = 0;
+  while (escapes < at && probe->characters.contents[at - escapes - 1].character == '\\') ++escapes;
+  return escapes % 2 == 1;
+}
+
+// Whether the `[` at `at` opens the payload of an extension, `:name[`, behind
+// neither a word (C2-I-090) nor a second colon (C2-I-129).
 static bool probe_opens_extension(const BracketProbe *probe, uint32_t at) {
   uint32_t name = at;
   while (name > 0) {
@@ -16702,15 +16710,16 @@ static bool probe_opens_extension(const BracketProbe *probe, uint32_t at) {
     if (!carve_is_alnum_ascii(c) && c != '-' && c != '_') break;
     --name;
   }
-  return name > 0 && name < at && probe->characters.contents[name - 1].character == ':';
+  if (!name || name == at || probe->characters.contents[name - 1].character != ':') return false;
+  uint32_t colon = name - 1;
+  if (!colon) return true;
+  int32_t before = probe->characters.contents[colon - 1].character;
+  return before == ':' ? probe_escaped(probe, colon - 1) : !carve_is_word(before) && !probe_escaped(probe, colon);
 }
 
 // Whether an unescaped `mark` stands before the `[` at `at`: `!` for an image, `^` for a note.
 static bool probe_marks_opener(const BracketProbe *probe, uint32_t at, char mark) {
-  if (at == 0 || probe->characters.contents[at - 1].character != mark) return false;
-  uint32_t escapes = 0;
-  while (escapes + 1 < at && probe->characters.contents[at - escapes - 2].character == '\\') ++escapes;
-  return escapes % 2 == 0;
+  return at > 0 && probe->characters.contents[at - 1].character == mark && !probe_escaped(probe, at - 1);
 }
 
 static bool probe_image(Scanner *s, BracketProbe *probe, uint32_t text);
@@ -17790,8 +17799,10 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
         if (inline_note && text == probe->position) inline_note = note = false;
         advance(s, lexer); // past the matching `]`
         // A bracket with no tail is text, and so is its content (C2-I-087).
+        // An extension's payload holds its own marks (C2-I-095).
         if (!note && lexer->lookahead != '(' && lexer->lookahead != '[' &&
-            lexer->lookahead != '{' && literal_brackets < UINT16_MAX) {
+            lexer->lookahead != '{' && literal_brackets < UINT16_MAX &&
+            !probe_opens_extension(probe, restart - 1)) {
           bracket_probe_rewind(probe, restart);
           s->col_base = base;
           ++literal_brackets;
