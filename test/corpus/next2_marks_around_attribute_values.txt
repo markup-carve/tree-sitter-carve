@@ -1,0 +1,75 @@
+===============================================================
+C2-I-035: a closer probe passes a bracket in an attribute value
+===============================================================
+[*{k="["}]{.c}*
+
+[a *b{k="["}]{.c}*
+
+^[*{k="["}]*
+
+:x[*{k="["}](u)*
+
+*a{k="["} b*
+---
+
+(document
+  (paragraph
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class)))))
+  (paragraph
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class)))))
+  (paragraph
+    (inline_note
+      (content)))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))
+
+==============================================================
+C2-I-035: the braced and the combined closer probe pass it too
+==============================================================
+{*[*}{k="["}]{.c}
+
+/*{k="["}![*/]{.c}
+
+{*a {k="["} b*}
+
+{*[^*}{k="]"}
+---
+
+(document
+  (paragraph
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class)))))
+  (paragraph
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class)))))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end))))

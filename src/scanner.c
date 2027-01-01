@@ -15504,6 +15504,7 @@ static uint8_t extension_name_state(uint8_t name, int32_t previous, int32_t c) {
 
 // `local` becomes the reader where the caller has none and the text behind a
 // code run has to be read again; the caller frees it.
+static bool probe_attribute_body(Scanner *s, BracketProbe *probe);
 static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketProbe *probe, uint32_t *close_position, uint32_t before, BracketProbe *local) {
   // An EMPTY braced span is not a span (carve#1447): `{--}` is the en dash.
   if (lexer->lookahead == marker) {
@@ -15535,12 +15536,15 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
   int32_t last = marker;
   // The bracket depth inside the outermost extension payload, 0 outside one.
   unsigned payload = 0;
+  // The same for a `[^`, which ends at the next `]` whatever holds it (C2-I-087).
+  unsigned label = 0;
   uint8_t name = 0;
   while (!lexer->eof(lexer) && (!probe || probe->position < before)) {
     bool after_space = last == ' ' || last == '\t' || last == '\n';
     int32_t before_c = last;
     last = lexer->lookahead;
     if (last == '[' && name == 2 && !payload) payload = bracket_depth + 1;
+    if (last == '^' && before_c == '[' && !label) label = bracket_depth;
     name = extension_name_state(name, before_c, last);
     if (at_line_end(lexer)) {
       last = '\n';
@@ -15636,6 +15640,7 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
       if (bracket_depth) {
         --bracket_depth;
         if (payload > bracket_depth) payload = 0;
+        if (label > bracket_depth) label = 0;
         if (pending > bracket_depth) pending = 0;
       }
       else if (in_bracket) return braced_closer_in_open_run(s, probe, capped ? 0 : pending, pending_position, pending_col_base, close_position);
@@ -15681,6 +15686,13 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
         }
         nested[depth++] = (char)m;
         advance(s, lexer);
+      } else if (!label && (carve_is_alnum_ascii(m) || m == '.' || m == '#' || m == ' ')) {
+        if (!probe) {
+          *local = bracket_probe_new(s, lexer);
+          probe = local;
+          lexer = &local->lexer;
+        }
+        if (probe_attribute_body(s, probe)) last = '}';
       }
       continue;
     }
@@ -16810,10 +16822,21 @@ static bool too_few_closers(const BracketProbe *probe, uint32_t depth) {
 static bool footnote_label_bracket_ahead(Scanner *s, TSLexer *lexer);
 static bool footnote_tail_unfinished(Scanner *s, TSLexer *lexer);
 static bool probe_attribute_atom(Scanner *s, BracketProbe *probe) {
+  if (probe->lexer.lookahead != '{') return false;
+  uint32_t start = probe->position, base = s->col_base;
+  advance(s, &probe->lexer);
+  if (probe_attribute_body(s, probe)) return true;
+  bracket_probe_rewind(probe, start);
+  s->col_base = base;
+  return false;
+}
+
+// The same from just past the `{`.
+static bool probe_attribute_body(Scanner *s, BracketProbe *probe) {
   uint32_t start = probe->position, base = s->col_base;
   uint8_t items = s->attribute_items;
   bool saw_id = s->attribute_saw_id, saw_table = s->attribute_saw_table;
-  bool valid = scan_valid_inline_attribute(s, &probe->lexer);
+  bool valid = scan_inline_attribute_body(s, &probe->lexer);
   s->attribute_items = items;
   s->attribute_saw_id = saw_id;
   s->attribute_saw_table = saw_table;
@@ -17677,6 +17700,13 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
         bracket_probe_rewind(probe, behind_mark);
         s->col_base = comment_base;
         previous = '{';
+        ++characters;
+        continue;
+      }
+      // The bracket probes pass an attribute block as one atom (C2-I-035).
+      if (probe_attribute_body(s, probe)) {
+        skipped_opaque_run(s, probe, comment_restart, bare);
+        previous = '}';
         ++characters;
         continue;
       }
@@ -22413,7 +22443,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
             lexer->lookahead != '~' && lexer->lookahead != '=' && lexer->lookahead != '^' &&
             lexer->lookahead != ',' && lexer->lookahead != '+' && lexer->lookahead != '-' &&
             lexer->lookahead != '%' && lexer->lookahead != '#') {
-          previous = '{';
+          previous = probe_attribute_body(s, &decision_probe) ? '}' : '{';
           ++characters;
           continue;
         }
