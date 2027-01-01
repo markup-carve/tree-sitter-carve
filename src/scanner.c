@@ -12089,6 +12089,19 @@ static bool snippet_definition_ahead(Scanner *s, TSLexer *lexer) {
   return !at_line_end(lexer) && !lexer->eof(lexer);
 }
 
+static bool probe_attribute_body(Scanner *s, BracketProbe *probe);
+
+// From just past a `{_`: a key with a value may start with an underscore, and
+// an attribute block is one atom (C2-I-031, C2-I-035).
+static bool underscore_attribute_ahead(Scanner *s, BracketProbe *probe) {
+  TSLexer *lexer = &probe->lexer;
+  while (carve_is_alnum_ascii(lexer->lookahead) || lexer->lookahead == '-' || lexer->lookahead == '_') advance(s, lexer);
+  if (lexer->lookahead != '=') return false;
+  advance(s, lexer);
+  bool empty = false;
+  return scan_value(s, lexer, &empty) && at_attribute_boundary(lexer) && probe_attribute_body(s, probe);
+}
+
 static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
                                      const bool *valid_symbols, bool *literal_curly) {
 
@@ -12188,6 +12201,7 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
   }
 
   InlineType brace_kind;
+  TSLexer *host = lexer;
   bool brace_marker = is_bare_delim_kind(lexer->lookahead, &brace_kind);
   if (lexer->lookahead == '^') { brace_kind = SUPERSCRIPT; brace_marker = true; }
   if (lexer->lookahead == ',') { brace_kind = SUBSCRIPT; brace_marker = true; }
@@ -12202,9 +12216,16 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
     // The note rules out `{XX}` too, so at most one character behind the mark is read.
     Inline *top_inline = peek_inline(s);
     bool row = find_block(s, TABLE_ROW) != NULL || (top_inline && keeps_missing_closers(top_inline->type));
-    if (!row && ((s->missing_closers | s->absent_closers) & bit) && !braced_same_kind_blocked(s, brace_kind)) {
+    bool missing = !row && ((s->missing_closers | s->absent_closers) & bit);
+    if (missing && !braced_same_kind_blocked(s, brace_kind)) {
       advance(s, lexer);
       if (!dash_or_plus || lexer->lookahead == '}') mark_end(s, lexer);
+      if (marker == '_') {
+        BracketProbe probe = bracket_probe_new(s, lexer);
+        bool attribute = underscore_attribute_ahead(s, &probe);
+        array_delete(&probe.characters);
+        if (attribute) return false;
+      }
       push_phantom(s);
       lexer->result_symbol = LITERAL_RUN;
       return true;
@@ -12223,11 +12244,24 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
         return true;
       }
     }
+    BracketProbe probe = {0};
+    if (marker == '_') {
+      probe = bracket_probe_new(s, lexer);
+      uint32_t base = s->col_base;
+      bool attribute = underscore_attribute_ahead(s, &probe);
+      s->col_base = base;
+      if (attribute) {
+        array_delete(&probe.characters);
+        return false;
+      }
+      bracket_probe_rewind(&probe, 0);
+      lexer = &probe.lexer;
+    }
     bool opens = false;
     // A braced opener may nest inside its own kind (CARVE-P9-043). Without a
     // raw `X}` in the text the probe read, no later opener of the kind closes.
     if (!braced_same_kind_blocked(s, brace_kind) &&
-        !(!row && ((s->missing_closers | s->absent_closers) & bit))) {
+        !missing) {
       s->braced_probe_marker = marker;
       s->braced_probe_raw_closer = false;
       s->braced_probe_capped = false;
@@ -12240,12 +12274,13 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
         if (root_scope && s->braced_probe_reached_end) s->absent_closers |= bit;
       }
     }
+    if (probe.host) array_delete(&probe.characters);
     if (opens) {
       *literal_curly = false;
       return false;
     }
     push_phantom(s);
-    lexer->result_symbol = LITERAL_RUN;
+    host->result_symbol = LITERAL_RUN;
     return true;
   }
 
@@ -15507,7 +15542,6 @@ static uint8_t extension_name_state(uint8_t name, int32_t previous, int32_t c) {
 
 // `local` becomes the reader where the caller has none and the text behind a
 // code run has to be read again; the caller frees it.
-static bool probe_attribute_body(Scanner *s, BracketProbe *probe);
 static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketProbe *probe, uint32_t *close_position, uint32_t before, BracketProbe *local) {
   // An EMPTY braced span is not a span (carve#1447): `{--}` is the en dash.
   if (lexer->lookahead == marker) {
@@ -15651,6 +15685,19 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
     if (c == '{') {
       advance(s, lexer);
       int32_t m = lexer->lookahead;
+      // An attribute block is one atom, and its key may start with an
+      // underscore (C2-I-031, C2-I-035).
+      if (!label && (carve_is_alnum_ascii(m) || m == '.' || m == '#' || m == ' ' || m == ':' || m == '_')) {
+        if (!probe) {
+          *local = bracket_probe_new(s, lexer);
+          probe = local;
+          lexer = &local->lexer;
+        }
+        if (probe_attribute_body(s, probe)) {
+          last = '}';
+          continue;
+        }
+      }
       if (m == marker && (m == '+' || m == '-')) {
         advance(s, lexer);
         continue;
@@ -15689,13 +15736,6 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
         }
         nested[depth++] = (char)m;
         advance(s, lexer);
-      } else if (!label && (carve_is_alnum_ascii(m) || m == '.' || m == '#' || m == ' ')) {
-        if (!probe) {
-          *local = bracket_probe_new(s, lexer);
-          probe = local;
-          lexer = &local->lexer;
-        }
-        if (probe_attribute_body(s, probe)) last = '}';
       }
       continue;
     }
@@ -15719,20 +15759,22 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
       }
       continue;
     }
-    if (c == marker || (depth > 0 && c == nested[depth - 1])) {
+    unsigned opener = depth;
+    while (opener > 0 && nested[opener - 1] != c) --opener;
+    if (c == marker || opener) {
       advance(s, lexer);
       if (lexer->lookahead == '}') {
-        if (depth > 0 && c == nested[depth - 1]) {
-          depth--;
+        // Closing first, a pair removes the braced entries opened inside it (C2-I-059).
+        if (opener) {
+          depth = opener - 1;
           advance(s, lexer);
           continue;
         }
-        // Closing first, this pair removes the braced entries opened inside it.
         if (bracket_depth == 0 && !capped) {
           if (close_position && probe) *close_position = probe->position - 1;
           return true;
         }
-        if (depth == 0 && !pending) {
+        if (!pending) {
           pending = bracket_depth;
           pending_position = probe ? probe->position - 1 : 0;
           pending_col_base = s->col_base;
@@ -17674,6 +17716,13 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
         ++characters;
         continue;
       }
+      // The bracket probes pass an attribute block as one atom (C2-I-035).
+      if (probe_attribute_body(s, probe)) {
+        skipped_opaque_run(s, probe, comment_restart, bare);
+        previous = '}';
+        ++characters;
+        continue;
+      }
       const char *markers = "*/_~=^,+-";
       const char *candidate = lexer->lookahead ? strchr(markers, lexer->lookahead) : NULL;
       static const InlineType braced_kinds[] = {STRONG, EMPHASIS, UNDERLINE, STRIKETHROUGH,
@@ -17711,13 +17760,6 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
         bracket_probe_rewind(probe, behind_mark);
         s->col_base = comment_base;
         previous = '{';
-        ++characters;
-        continue;
-      }
-      // The bracket probes pass an attribute block as one atom (C2-I-035).
-      if (probe_attribute_body(s, probe)) {
-        skipped_opaque_run(s, probe, comment_restart, bare);
-        previous = '}';
         ++characters;
         continue;
       }
@@ -22487,6 +22529,11 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         advance(s, lexer);
         uint32_t brace_restart = decision_probe.position;
         uint32_t brace_base = s->col_base;
+        if (lexer->lookahead == '_' && probe_attribute_body(s, &decision_probe)) {
+          previous = '}';
+          ++characters;
+          continue;
+        }
         // `{*` and `{/` are braced children too (CARVE-P9-043).
         if (lexer->lookahead != '*' && lexer->lookahead != '/' && lexer->lookahead != '_' &&
             lexer->lookahead != '~' && lexer->lookahead != '=' && lexer->lookahead != '^' &&
