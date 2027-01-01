@@ -19962,25 +19962,6 @@ static bool literal_pair_closes(Scanner *s, BracketProbe *probe) {
   return closed;
 }
 
-// An extension pairs the brackets in its payload before it reads code, so one
-// that holds a backtick may close elsewhere than around its code.
-static bool extension_with_ticks_read(const BracketProbe *probe, uint32_t end) {
-  bool name = false;
-  uint32_t depth = 0;
-  int32_t last = 0;
-  for (uint32_t i = 0; i < end; ++i) {
-    int32_t c = probe->characters.contents[i].character;
-    if (depth && c == '`') return true;
-    if (depth && c == ']') --depth;
-    else if (c == '[' && (depth || (name && last != ':'))) ++depth;
-    if (c == ':') name = true;
-    else if (!carve_is_alnum_ascii(c) && c != '-' && c != '_') name = false;
-    if (c == '\\') ++i;
-    last = c;
-  }
-  return false;
-}
-
 // The plain probe reads code as text, but a code span is read before brackets
 // are paired (C2-I-005, C2-I-089): where a backtick stands in the text it read,
 // or may stand past its bound, the reader that knows the atoms decides.
@@ -19989,13 +19970,11 @@ static bool note_closes_around_code(Scanner *s, BracketProbe *probe, bool plain)
   // In a heading an earlier note may have kept the plain probe from reading at all.
   bool unread = !plain && !probe->position && peek_block(s) && peek_block(s)->type == HEADING;
   if (!unread && !(bounded ? s->note_probe_ticks : probe_read_backtick(probe))) return plain;
-  uint32_t closer = probe->position;
   bracket_probe_rewind(probe, 0);
   probe->note_text = true;
   bool closed = scan_qualified_bracket_close(s, probe, NULL);
   probe->note_text = false;
-  if (!plain) closer = probe->position;
-  return closed != plain && extension_with_ticks_read(probe, closer) ? plain : closed;
+  return closed;
 }
 
 static bool parse_inline_note_tie_break(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {

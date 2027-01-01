@@ -192,3 +192,19 @@ Text ^[:x[`]`] b]
               (verbatim_marker_begin)
               (content)
               (verbatim_marker_end))))))))
+
+===========================================================================
+C2-I-089, C2-I-094: a note and an extension in it pair around the same code
+===========================================================================
+^[:x[`]`]
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end))))))
