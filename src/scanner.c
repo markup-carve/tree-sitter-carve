@@ -17161,11 +17161,11 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
         s->col_base = base;
       }
       // Outside a note a caret pair is atomic, and one with no label opens no
-      // pair (C2-I-087).
+      // pair (C2-I-087). Behind a `!` it is an image's bracket (C2-I-074).
       if (lexer->lookahead == '^' &&
           !(footnotes_atomic && !probe_open_holds_note(probe, open.contents, open.size)))
         caret_as_brackets = true;
-      if (lexer->lookahead == '^' && footnotes_atomic &&
+      if (lexer->lookahead == '^' && footnotes_atomic && !probe_marks_opener(probe, at, '!') &&
           !probe_open_holds_note(probe, open.contents, open.size)) {
         FootnoteLabelRead label = probe_footnote_atom(s, probe, at);
         if (label == FOOTNOTE_LABEL_READ) {
@@ -18009,7 +18009,7 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
       }
       // A mark in an inline note closes nothing outside it (C2-I-089).
       bool inline_note = probe_marks_opener(probe, restart - 1, '^') && !s->caret_ordinary && !find_inline(s, INLINE_NOTE);
-      bool note = inline_note || lexer->lookahead == '^';
+      bool note = inline_note || (previous != '!' && lexer->lookahead == '^');
       // A footnote label is one atom up to the next `]`, a `[` in it included (C2-I-087).
       if (!inline_note && note && !s->caret_ordinary && !find_inline(s, INLINE_NOTE)) {
         if (probe_footnote_atom(s, probe, restart - 1) == FOOTNOTE_LABEL_READ) {

@@ -85,3 +85,19 @@ C2-I-074: a caret pair behind a mark with no attributes stays text
 
 (document
   (paragraph))
+
+===========================================================================
+C2-I-074: a caret pair behind an exclamation mark hides no closer of a star
+===========================================================================
+*a ![^*[b](u)
+---
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))
+    (inline_link
+      (link_text)
+      (inline_link_destination))))

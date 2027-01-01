@@ -31,3 +31,33 @@ C2-I-094: a caret at the start of an extension payload opens no footnote label
         (extension_inline
           (extension_marker_begin)
           (content))))))
+
+===========================================================================
+C2-I-074, C2-I-095: an image in an extension payload may start with a caret
+===========================================================================
+:x[![^](u)]
+
+:x[![^x[y]z](u)]
+
+:x[![^ ]b]
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_image
+          (image_description)
+          (inline_link_destination)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_image
+          (image_description)
+          (inline_link_destination)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
