@@ -22593,8 +22593,9 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
           previous != '\t' && previous != '\n' && previous != 0 &&
           !carve_is_word(lexer->lookahead)) strong_closer = true;
       if (current == '*' && lexer->lookahead == '/') {
+        // A star behind a star is text (C2-I-049).
         bool invalid_pair = characters <= 2 || previous == 0 || previous == ' ' ||
-                            previous == '\t' || previous == '\n';
+                            previous == '\t' || previous == '\n' || previous == '*';
         advance(s, lexer);
         bool right_boundary = !carve_is_word(lexer->lookahead) &&
                               !carve_is_grapheme_extender(lexer->lookahead);
