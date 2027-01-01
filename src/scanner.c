@@ -22360,8 +22360,17 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       if (current == '`') {
         if (!plain_prefix_end_column) plain_prefix_end_column = line_column(s, lexer);
         uint8_t width = consume_chars(s, lexer, '`');
+        uint32_t behind = decision_probe.position, behind_base = s->col_base;
         VerbatimRunEnd end = read_verbatim_run(s, lexer, width, 1, false);
         if (end == VerbatimRunReachesSpanCloser) { combined_pair = true; break; }
+        // An unclosed run is text (C2-I-119).
+        if (end == VerbatimRunReachesBlockEnd) {
+          bracket_probe_rewind(&decision_probe, behind);
+          s->col_base = behind_base;
+          previous = '`';
+          ++characters;
+          continue;
+        }
         if (end != VerbatimRunCloses) break;
         previous = 'x';
         ++characters;
