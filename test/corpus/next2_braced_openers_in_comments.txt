@@ -1,0 +1,67 @@
+================================================================================
+C2-I-023: an opener in a braced comment opens nothing around it
+================================================================================
+{-a{%(tm) {->}%}-}
+
+{*a {% {*b %} c*}
+
+{*a {# {*b #} c*}
+---
+
+(document
+  (paragraph
+    (delete
+      (delete_begin)
+      (content
+        (braced_comment
+          (content)))
+      (delete_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (braced_comment
+          (content)))
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (editorial_comment
+          (content)))
+      (strong_end))))
+
+================================================================================
+C2-I-057: a mark between two braced marks of its kind is content
+================================================================================
+{***}
+
+{-a {---} b-}
+
+{+a {+++} b+}
+---
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (delete
+      (delete_begin)
+      (content
+        (delete
+          (delete_begin)
+          (content)
+          (delete_end)))
+      (delete_end)))
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (insert
+          (insert_begin)
+          (content)
+          (insert_end)))
+      (insert_end))))

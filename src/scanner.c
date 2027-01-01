@@ -12233,6 +12233,7 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
     if (!dash_or_plus || lexer->lookahead == '}') mark_end(s, lexer);
     // The empty `{XX}` is text as a whole; its `X}` closes nothing (C2-I-061).
     // Where that `X}` could close no span, `{--}` keeps its en dash.
+    bool opens = false;
     if (lexer->lookahead == marker && (!dash_or_plus || braced_open(s, brace_kind))) {
       advance(s, lexer);
       if (lexer->lookahead == '}') {
@@ -12240,6 +12241,11 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
         mark_end(s, lexer);
         lexer->result_symbol = LITERAL_RUN;
         return true;
+      }
+      // Past it, the closer probe would take the `XX}` of `{XXX}` for an empty pair.
+      while (lexer->lookahead == marker && !opens) {
+        advance(s, lexer);
+        opens = lexer->lookahead == '}';
       }
     }
     BracketProbe probe = {0};
@@ -12255,10 +12261,9 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
       bracket_probe_rewind(&probe, 0);
       lexer = &probe.lexer;
     }
-    bool opens = false;
     // A braced opener may nest inside its own kind (CARVE-P9-043). Without a
     // raw `X}` in the text the probe read, no later opener of the kind closes.
-    if (!missing) {
+    if (!missing && !opens) {
       s->braced_probe_marker = marker;
       s->braced_probe_raw_closer = false;
       s->braced_probe_capped = false;
@@ -15555,6 +15560,7 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
   int32_t last = marker;
   // The bracket depth inside a `[^`, which ends at the next `]` whatever holds it (C2-I-087).
   unsigned label = 0;
+  uint8_t unclosed_comments = 0;
   while (!lexer->eof(lexer) && (!probe || probe->position < before)) {
     bool after_space = last == ' ' || last == '\t' || last == '\n';
     int32_t before_c = last;
@@ -15647,6 +15653,21 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
           last = '}';
           continue;
         }
+      }
+      // A comment is an atom too (C2-I-023, C2-I-063).
+      if ((m == '%' || m == '#') && !(unclosed_comments & (m == '%' ? 1 : 2))) {
+        if (!probe) {
+          *local = bracket_probe_new(s, lexer);
+          probe = local;
+          lexer = &local->lexer;
+        }
+        uint32_t restart = probe->position, base = s->col_base;
+        if (m == '#') advance(s, lexer);
+        if (m == '%' ? scan_braced_comment_to_close(s, lexer) : finish_editorial_comment(s, lexer, false, false)) continue;
+        bracket_probe_rewind(probe, restart);
+        s->col_base = base;
+        unclosed_comments |= m == '%' ? 1 : 2;
+        continue;
       }
       if (m == marker) {
         // A same-kind braced emphasis opener nests (CARVE-P9-043), unless it
