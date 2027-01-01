@@ -89,113 +89,10 @@ A mark closes behind code in a long cell
   (table
     (table_row
       (table_cell
-        (extension_inline
-          (extension_marker_begin)
-          (content
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (strong
-              (strong_begin)
-              (content
-                (math
-                  (math_marker)
-                  (math_marker_begin)
-                  (content)
-                  (math_marker_end)))
-              (strong_end))))
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end))
         (footnote_reference
           (footnote_marker_begin)
           (reference_label)
@@ -354,9 +251,6 @@ A link behind a mark that opened nothing in a cell
   (table
     (table_row
       (table_cell
-        (extension_inline
-          (extension_marker_begin)
-          (content))
         (inline_link
           (link_text
             (extension_inline

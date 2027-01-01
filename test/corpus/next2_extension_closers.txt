@@ -1,0 +1,64 @@
+=========================================================================
+C2-I-035: a bracket in an attribute value closes no extension and no note
+=========================================================================
+:x[{k="]"} x
+
+:x[{k="]"}<a@b.c> x
+
+:x[{k="]"}] x
+
+^[{k="]"}
+---
+
+(document
+  (paragraph)
+  (paragraph
+    (autolink))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content)))
+  (paragraph))
+
+======================================================================
+C2-I-094: an extension closes at the bracket its own opener pairs with
+======================================================================
+:x[^[`]`] b
+
+:x[`]`] x
+
+:x[a :k[b] c
+
+| :x[a` b] |
+| :x[a` | b] |
+---
+
+(document
+  (paragraph
+    (inline_note
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content)))
+  (table
+    (table_row
+      (table_cell
+        (extension_inline
+          (extension_marker_begin)
+          (content))))
+    (table_row
+      (table_cell)
+      (table_cell))))
