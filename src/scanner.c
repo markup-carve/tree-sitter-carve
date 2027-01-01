@@ -1501,10 +1501,12 @@ static void advance(Scanner *s, TSLexer *lexer) {
          previous != '\r' && previous != '\n' && !carve_is_word(lexer->lookahead))) {
       s->combined_raw_closer = true;
     }
-    if (current == '*' && lexer->lookahead == '/' && previous != 0 &&
+    // Behind a `{` the star is a braced opener's mark and closes nothing (C2-I-060).
+    bool closing_star = current == '*' && previous != 0 && previous != '{';
+    if (closing_star && lexer->lookahead == '/' &&
         previous != ' ' && previous != '\t' && previous != '\r' && previous != '\n')
       s->combined_raw_pair = true;
-    if (current == '*' && previous != 0 && previous != ' ' && previous != '\t' &&
+    if (closing_star && previous != ' ' && previous != '\t' &&
         previous != '\r' && previous != '\n' && !carve_is_word(lexer->lookahead))
       s->combined_raw_strong_closer = true;
     if (current == '\r' || current == '\n') s->combined_raw_line_end = true;
@@ -12193,16 +12195,19 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
     char marker = (char)lexer->lookahead;
     bool root_scope = !peek_inline(s) && !find_block(s, TABLE_ROW);
     uint16_t bit = (uint16_t)(1 << (brace_kind - EMPHASIS));
-    // The note rules out `{XX}` too, so the token ends here without reading
-    // past it, which keeps the host's column valid for the next token.
+    // The note rules out `{XX}` too, so nothing behind the mark is read.
     Inline *top_inline = peek_inline(s);
     bool row = find_block(s, TABLE_ROW) != NULL || (top_inline && keeps_missing_closers(top_inline->type));
     if (!row && ((s->missing_closers | s->absent_closers) & bit) && !braced_same_kind_blocked(s, brace_kind)) {
+      advance(s, lexer);
+      mark_end(s, lexer);
       push_phantom(s);
       lexer->result_symbol = LITERAL_RUN;
       return true;
     }
     advance(s, lexer);
+    // The mark of a braced opener that opens nothing is no bare one (C2-I-060).
+    mark_end(s, lexer);
     // The empty `{XX}` of an emphasis kind is text as a whole; its `X}`
     // closes nothing. Insert and delete do not nest (`{--}` is an en dash).
     if (lexer->lookahead == marker && marker != '-' && marker != '+') {
@@ -15576,7 +15581,7 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
       // closer (corpus 472), and a matching run wins from anywhere in the block.
       uint32_t run_start = probe ? probe->position : 0;
       uint8_t width = consume_chars(s, lexer, '`');
-      if (payload && !probe) {
+      if ((payload || pending) && !probe) {
         *local = bracket_probe_new(s, lexer);
         probe = local;
         lexer = &local->lexer;
@@ -15585,8 +15590,9 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
       VerbatimRunEnd end =
           read_verbatim_run(s, lexer, width, depth == 0 ? marker : 0, in_row);
       // The payload pairs its bracket first, so this closer is its content
-      // (E2b) unless the payload never closes. The run is text (C2-I-119).
-      if (payload && end != VerbatimRunCloses) {
+      // (E2b) unless the payload never closes. The run is text (C2-I-119), and a
+      // bracket behind it may still close around a closer set aside.
+      if ((payload && end != VerbatimRunCloses) || (pending && end == VerbatimRunReachesBlockEnd)) {
         bracket_probe_rewind(probe, behind);
         s->col_base = behind_base;
         continue;
@@ -17457,6 +17463,8 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
   bool saw_strong_closer = false;
   uint8_t unclosed_comments = 0;
   uint16_t unclosed_braced = 0;
+  // Braced openers of the bare kind behind the unclosed one. Each may still pair.
+  uint32_t later_braced = 0;
   bool word_mark = false;
   uint16_t literal_brackets = 0;
   int32_t previous = 0;
@@ -17638,23 +17646,36 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
       uint16_t brace_bit = candidate ? (uint16_t)(1 << (candidate - markers)) : 0;
       // A braced span of the bare kind is opaque too: it nests (E3). In one of
       // another kind the bare closer closes first and removes it (C2-I-059).
-      if (brace_bit && lexer->lookahead == bare && !(unclosed_braced & brace_bit) &&
-          !braced_same_kind_blocked(s, braced_kinds[candidate - markers])) {
+      if (brace_bit && lexer->lookahead == bare) {
         char marker = (char)lexer->lookahead;
         advance(s, lexer);
-        if (braced_closer_ahead(s, lexer, marker)) {
+        uint32_t behind_mark = probe->position;
+        // The empty `{XX}` is text as a whole.
+        if (lexer->lookahead == bare && bare != '+' && bare != '-') {
+          advance(s, lexer);
+          if (lexer->lookahead == '}') {
+            advance(s, lexer);
+            previous = '}';
+            ++characters;
+            continue;
+          }
+          bracket_probe_rewind(probe, behind_mark);
+        }
+        if (!(unclosed_braced & brace_bit) && !braced_same_kind_blocked(s, braced_kinds[candidate - markers]) &&
+            braced_closer_ahead(s, lexer, marker)) {
           advance(s, lexer);
           skipped_opaque_run(s, probe, comment_restart, bare);
           previous = '}';
           ++characters;
           continue;
         }
+        if (unclosed_braced & brace_bit) ++later_braced;
         unclosed_braced |= brace_bit;
-        bracket_probe_rewind(probe, comment_restart);
+        // The mark of a braced opener that opens nothing closes nothing either,
+        // and lengthens no run (C2-I-060).
+        bracket_probe_rewind(probe, behind_mark);
         s->col_base = comment_base;
-        // The mark of a braced opener that opens nothing closes nothing either.
-        previous = marker;
-        advance(s, lexer);
+        previous = '{';
         ++characters;
         continue;
       }
@@ -17743,6 +17764,12 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
         (previous != 0 && previous != ' ' && previous != '\t' && previous != '\n')) {
       advance(s, lexer);
       uint32_t at = probe->position - 1;
+      if (later_braced && lexer->lookahead == '}') {
+        --later_braced;
+        previous = c;
+        ++characters;
+        continue;
+      }
       // A mark of a bare run of two is text (C2-I-049).
       bool in_run = (bare == '*' || bare == '/') && (previous == c || lexer->lookahead == c);
       int32_t next = in_run ? lexer->lookahead : past_braced_comment(s, lexer, probe, &unclosed_comments);
@@ -22353,10 +22380,16 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
             ++characters;
             continue;
           }
-          bracket_probe_rewind(&decision_probe, brace_restart);
+          // A mark behind a brace that opens nothing is part of its text (C2-I-060).
+          bracket_probe_rewind(&decision_probe, brace_restart + 1);
           s->col_base = brace_base;
           previous = '{';
           ++characters;
+          if (marker != '+' && marker != '-' && lexer->lookahead == marker) {
+            advance(s, lexer);
+            if (lexer->lookahead == '}') advance(s, lexer);
+            else bracket_probe_rewind(&decision_probe, brace_restart + 1);
+          }
           continue;
         }
         int32_t brace_previous = '{';
