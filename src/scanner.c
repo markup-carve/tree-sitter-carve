@@ -17059,8 +17059,8 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
       }
       advance(s, lexer);
       // An inner pair's link tail is an atom (C2-I-069): a `]` in its
-      // destination closes nothing here.
-      if (lexer->lookahead == '(' && !note) {
+      // destination closes nothing here. An extension takes no tail.
+      if (lexer->lookahead == '(' && !note && !(opener != UINT32_MAX && probe_opens_extension(probe, opener))) {
         uint32_t restart = probe->position;
         uint32_t base = s->col_base;
         advance(s, lexer);
