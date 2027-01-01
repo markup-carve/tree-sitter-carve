@@ -62,3 +62,40 @@ C2-I-094: an extension closes at the bracket its own opener pairs with
     (table_row
       (table_cell)
       (table_cell))))
+
+=====================================================================================
+C2-I-035, C2-I-094: a bracket in an atom hides the closer from no mark in the payload
+=====================================================================================
+:x[*a [b]{k="["}] c*
+
+:x[*a [b]`[`] c*
+
+:x[*a [b]{%[%}] c*
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (key_value
+                (key)
+                (value))))))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (braced_comment
+          (content))))))
