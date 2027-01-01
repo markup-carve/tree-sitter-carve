@@ -1,0 +1,33 @@
+================================================================================
+C2-I-094: a caret at the start of an extension payload opens no footnote label
+================================================================================
+:x[:k[^[{]}]
+
+[:k[^[b]]{.c}
+
+:x[:k[^a] b]
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_note
+          (content)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_note
+          (content))))
+    (inline_attribute
+      (args
+        (class))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (extension_inline
+          (extension_marker_begin)
+          (content))))))
