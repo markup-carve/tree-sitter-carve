@@ -1,0 +1,34 @@
+================================================================================
+C2-I-035: a quoted bracket in an attribute moves no closer behind a slash and star
+================================================================================
+/*[[x]{k="["}*/]{.c}
+
+/* a:x[{:de k="]"}{**/
+
+next *b*
+---
+
+(document
+  (paragraph
+    (span
+      (content
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (key_value
+                (key)
+                (value))))))
+      (inline_attribute
+        (args
+          (class)))))
+  (paragraph
+    (emphasis
+      (emphasis_begin)
+      (content)
+      (emphasis_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))

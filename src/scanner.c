@@ -1504,7 +1504,7 @@ static void advance(Scanner *s, TSLexer *lexer) {
       s->combined_raw_closer = true;
     }
     // Behind a `{` the star is a braced opener's mark and closes nothing (C2-I-060).
-    bool closing_star = current == '*' && previous != 0 && previous != '{';
+    bool closing_star = current == '*' && previous != 0 && previous != '{' && previous != '*';
     if (closing_star && lexer->lookahead == '/' &&
         previous != ' ' && previous != '\t' && previous != '\r' && previous != '\n')
       s->combined_raw_pair = true;
@@ -16636,9 +16636,9 @@ static bool probe_scan_until_bracket_close(Scanner *s, TSLexer *lexer,
 }
 
 static bool scan_until_bracket_close(Scanner *s, TSLexer *lexer, InlineType *top) {
-  if (!in_caption(s) && !find_inline(s, EXTENSION)) return probe_scan_until_bracket_close(s, lexer, top, NULL, NULL);
   if (lexer->advance == bracket_probe_advance)
     return probe_scan_until_bracket_close(s, lexer, top, (BracketProbe *)lexer, NULL);
+  if (!in_caption(s) && !find_inline(s, EXTENSION)) return probe_scan_until_bracket_close(s, lexer, top, NULL, NULL);
   BracketProbe probe = bracket_probe_new(s, lexer);
   probe.characters.contents[0].line_depth = 1;
   bool closed = probe_scan_until_bracket_close(s, &probe.lexer, top, &probe, NULL);
