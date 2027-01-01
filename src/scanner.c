@@ -16590,10 +16590,8 @@ static bool probe_scan_until_bracket_close(Scanner *s, TSLexer *lexer,
       advance(s, lexer);
     } else if (lexer->lookahead == '|' && reader && in_row) {
       const BracketProbeCharacter *pipe = &reader->characters.contents[reader->position];
-      if (!bracket_probe_pipe(s, reader, pipe->row_ticks || pipe->escaped_pipe)) {
-        if (track) track->hidden = true;
-        return false;
-      }
+      // The notes this leaves end with the cell (`keeps_probe_notes`).
+      if (!bracket_probe_pipe(s, reader, pipe->row_ticks || pipe->escaped_pipe)) return false;
     } else if (at_line_end(lexer)) {
       last = '\n';
       if (reader && one_line_host(s)) {
