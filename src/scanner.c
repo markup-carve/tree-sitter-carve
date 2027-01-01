@@ -1261,7 +1261,6 @@ static bool label_slot_ends_opener(Scanner *s, TSLexer *lexer, bool *table);
 static bool snippet_use_ahead(TSLexer *lexer, bool *alone);
 static bool is_bare_delim_kind(int32_t c, InlineType *kind);
 static bool kind_open_in_scope(Scanner *s, InlineType type);
-static bool braced_same_kind_blocked(Scanner *s, InlineType type);
 static bool braced_closer_ahead(Scanner *s, TSLexer *lexer, char marker);
 static bool at_block_opener_margin(Scanner *s, uint32_t column);
 static bool marker_line_has_content(Scanner *s, TSLexer *lexer);
@@ -12087,6 +12086,7 @@ static bool snippet_definition_ahead(Scanner *s, TSLexer *lexer) {
   return !at_line_end(lexer) && !lexer->eof(lexer);
 }
 
+static bool braced_open(Scanner *s, InlineType kind);
 static bool probe_attribute_body(Scanner *s, BracketProbe *probe);
 
 // From just past a `{_`: a key with a value may start with an underscore, and
@@ -12215,7 +12215,7 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
     Inline *top_inline = peek_inline(s);
     bool row = find_block(s, TABLE_ROW) != NULL || (top_inline && keeps_missing_closers(top_inline->type));
     bool missing = !row && ((s->missing_closers | s->absent_closers) & bit);
-    if (missing && !braced_same_kind_blocked(s, brace_kind)) {
+    if (missing) {
       advance(s, lexer);
       if (!dash_or_plus || lexer->lookahead == '}') mark_end(s, lexer);
       if (marker == '_') {
@@ -12231,9 +12231,9 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
     advance(s, lexer);
     // The mark of a braced opener that opens nothing is no bare one (C2-I-060).
     if (!dash_or_plus || lexer->lookahead == '}') mark_end(s, lexer);
-    // The empty `{XX}` of an emphasis kind is text as a whole; its `X}`
-    // closes nothing. Insert and delete do not nest (`{--}` is an en dash).
-    if (lexer->lookahead == marker && !dash_or_plus) {
+    // The empty `{XX}` is text as a whole; its `X}` closes nothing (C2-I-061).
+    // Where that `X}` could close no span, `{--}` keeps its en dash.
+    if (lexer->lookahead == marker && (!dash_or_plus || braced_open(s, brace_kind))) {
       advance(s, lexer);
       if (lexer->lookahead == '}') {
         advance(s, lexer);
@@ -12258,8 +12258,7 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
     bool opens = false;
     // A braced opener may nest inside its own kind (CARVE-P9-043). Without a
     // raw `X}` in the text the probe read, no later opener of the kind closes.
-    if (!braced_same_kind_blocked(s, brace_kind) &&
-        !missing) {
+    if (!missing) {
       s->braced_probe_marker = marker;
       s->braced_probe_raw_closer = false;
       s->braced_probe_capped = false;
@@ -15420,12 +15419,6 @@ static bool parse_trailing_comment(Scanner *s, TSLexer *lexer,
   return true;
 }
 
-/// A braced opener of an already-open kind is text only for insert and
-/// delete; the seven emphasis kinds nest (CARVE-P9-043).
-static bool braced_same_kind_blocked(Scanner *s, InlineType type) {
-  return (type == INSERT || type == DELETE) && kind_open_in_scope(s, type);
-}
-
 static bool kind_open_in_scope(Scanner *s, InlineType type) {
   for (int i = s->open_inline->size - 1; i >= 0; --i) {
     Inline *e = *array_get(s->open_inline, i);
@@ -15654,10 +15647,6 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
           last = '}';
           continue;
         }
-      }
-      if (m == marker && (m == '+' || m == '-')) {
-        advance(s, lexer);
-        continue;
       }
       if (m == marker) {
         // A same-kind braced emphasis opener nests (CARVE-P9-043), unless it
@@ -17702,7 +17691,7 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
           }
           bracket_probe_rewind(probe, behind_mark);
         }
-        if (!(unclosed_braced & brace_bit) && !braced_same_kind_blocked(s, braced_kinds[candidate - markers]) &&
+        if (!(unclosed_braced & brace_bit) &&
             braced_closer_ahead(s, lexer, marker)) {
           advance(s, lexer);
           skipped_opaque_run(s, probe, comment_restart, bare);
@@ -22803,7 +22792,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       Inline *top_inline = peek_inline(s);
       bool row = find_block(s, TABLE_ROW) != NULL || (top_inline && keeps_missing_closers(top_inline->type));
       bool opens = false;
-      if (!carve_is_grapheme_extender(first_content) && !braced_same_kind_blocked(s, kind) &&
+      if (!carve_is_grapheme_extender(first_content) &&
           !(!row && ((s->missing_closers | s->absent_closers) & bit))) {
         s->braced_probe_marker = inline_marker(kind);
         s->braced_probe_raw_closer = false;
