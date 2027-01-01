@@ -1057,8 +1057,6 @@ typedef struct {
   // The closer probe stopped at the nesting cap, short of the text a later
   // opener reads. Transient.
   bool braced_probe_capped;
-  // The closer probe's closer ended an unterminated code run. Transient.
-  bool braced_probe_closer_in_code;
   uint8_t after_closer_char;
   uint32_t after_closer_col;
 
@@ -15531,15 +15529,6 @@ static bool open_braced_of_marker(Scanner *s, int32_t c) {
   return false;
 }
 
-// `name` behind `c`, as `EXTENSION_NAME` reads the `:name` of an extension:
-// 1 behind the colon, 2 where the name may end, 3 behind a `-` or `_`.
-static uint8_t extension_name_state(uint8_t name, int32_t previous, int32_t c) {
-  if (c == ':') return previous != ':' && !carve_is_word(previous);
-  bool digit = c >= '0' && c <= '9';
-  if (!name || (name == 1 && (digit || c == '-'))) return 0;
-  return carve_is_alnum_ascii(c) ? 2 : c == '_' || c == '-' ? 3 : 0;
-}
-
 // `local` becomes the reader where the caller has none and the text behind a
 // code run has to be read again; the caller frees it.
 static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketProbe *probe, uint32_t *close_position, uint32_t before, BracketProbe *local) {
@@ -15571,18 +15560,13 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
   // on to the paragraph end, so the note covers every later opener.
   bool capped = false, read_past_cap = !probe && s->braced_probe_marker == marker;
   int32_t last = marker;
-  // The bracket depth inside the outermost extension payload, 0 outside one.
-  unsigned payload = 0;
-  // The same for a `[^`, which ends at the next `]` whatever holds it (C2-I-087).
+  // The bracket depth inside a `[^`, which ends at the next `]` whatever holds it (C2-I-087).
   unsigned label = 0;
-  uint8_t name = 0;
   while (!lexer->eof(lexer) && (!probe || probe->position < before)) {
     bool after_space = last == ' ' || last == '\t' || last == '\n';
     int32_t before_c = last;
     last = lexer->lookahead;
-    if (last == '[' && name == 2 && !payload) payload = bracket_depth + 1;
     if (last == '^' && before_c == '[' && !label) label = bracket_depth;
-    name = extension_name_state(name, before_c, last);
     if (at_line_end(lexer)) {
       last = '\n';
       if (in_row) {
@@ -15618,44 +15602,18 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
       continue;
     }
     if (c == '`') {
-      // Read the run the way the content token reads it, or the two disagree
-      // about where this span ends: an unterminated run inside it stops at its
-      // closer (corpus 472), and a matching run wins from anywhere in the block.
-      uint32_t run_start = probe ? probe->position : 0;
       uint8_t width = consume_chars(s, lexer, '`');
-      if ((payload || pending) && !probe) {
+      if (!probe) {
         *local = bracket_probe_new(s, lexer);
         probe = local;
         lexer = &local->lexer;
       }
-      uint32_t behind = probe ? probe->position : 0, behind_base = s->col_base;
-      VerbatimRunEnd end =
-          read_verbatim_run(s, lexer, width, depth == 0 ? marker : 0, in_row);
-      // The payload pairs its bracket first, so this closer is its content
-      // (E2b) unless the payload never closes. The run is text (C2-I-119), and a
-      // bracket behind it may still close around a closer set aside.
-      if ((payload && end != VerbatimRunCloses) || (pending && end == VerbatimRunReachesBlockEnd)) {
+      uint32_t behind = probe->position, behind_base = s->col_base;
+      // A matching run wins from anywhere in the block. An unclosed one is text
+      // (C2-I-119), and the brackets and braces behind it pair as elsewhere.
+      if (read_verbatim_run(s, lexer, width, depth == 0 ? marker : 0, in_row) != VerbatimRunCloses) {
         bracket_probe_rewind(probe, behind);
         s->col_base = behind_base;
-        continue;
-      }
-      if (end == VerbatimRunReachesSpanCloser) {
-        if (capped) continue;
-        s->braced_probe_closer_in_code = true;
-        if (close_position && probe) {
-          for (uint32_t i = run_start; i + 1 < probe->characters.size; ++i) {
-            if (probe->characters.contents[i].character == marker &&
-                probe->characters.contents[i + 1].character == '}') {
-              *close_position = i;
-              break;
-            }
-          }
-        }
-        return true;
-      }
-      if (end == VerbatimRunReachesBlockEnd) {
-        s->braced_probe_reached_end = true;
-        return braced_closer_in_open_run(s, probe, capped ? 0 : pending, pending_position, pending_col_base, close_position);
       }
       continue;
     }
@@ -15676,7 +15634,6 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
     if (c == ']') {
       if (bracket_depth) {
         --bracket_depth;
-        if (payload > bracket_depth) payload = 0;
         if (label > bracket_depth) label = 0;
         if (pending > bracket_depth) pending = 0;
       }
@@ -24288,7 +24245,6 @@ static void init_scalars(Scanner *s) {
   s->braced_probe_marker = 0;
   s->braced_probe_raw_closer = false;
   s->braced_probe_capped = false;
-  s->braced_probe_closer_in_code = false;
   s->after_closer_char = 0;
   s->after_closer_col = 0;
   s->marker_attribute_width = 0;
