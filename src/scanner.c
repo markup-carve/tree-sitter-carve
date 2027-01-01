@@ -20373,7 +20373,7 @@ static int parse_literal_run(Scanner *s, TSLexer *lexer,
   bool forbid_emphasis = false;
   uint32_t delims_seen = 0;
 
-  if (HAS_NO_COMBINED_CLOSER(s) && carve_is_alnum_ascii(lexer->lookahead) &&
+  if (HAS_NO_COMBINED_CLOSER(s) && carve_is_alnum_ascii(lexer->lookahead) && !valid_symbols[AUTOLINK_BODY_AHEAD] &&
       (s->after_closer_char == NO_COMBINED_CLOSER_LINE ||
        line_column(s, lexer) < s->after_closer_col)) {
     // Unclosed combined runs are literal. Read their plain words together,
