@@ -131,7 +131,7 @@ C2-B-223: a long cell ends at a pipe behind a note opener
           (strong_end))))))
 
 ================================================================================
-A long cell goes on behind a pipe in an attribute value
+C2-B-169: a long cell ends at a pipe in an attribute value
 ================================================================================
 | *a b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b c{a="|"} *x* |
 
@@ -140,6 +140,7 @@ A long cell goes on behind a pipe in an attribute value
 (document
   (table
     (table_row
+      (table_cell)
       (table_cell
         (strong
           (strong_begin)

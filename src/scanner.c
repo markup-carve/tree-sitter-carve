@@ -1042,6 +1042,8 @@ typedef struct {
   bool attribute_block_line;
   // Set only while an opener's attribute run is read (C2-B-254).
   bool attribute_table_probe;
+  // The value being read belongs to a row attribute. Transient.
+  bool row_attribute_run;
   // Set by `attribute_line_taken` when the run ends with its container.
   // Read in the same scan call only.
   bool attribute_run_ends;
@@ -10092,8 +10094,10 @@ static bool scan_separator_row(Scanner *s, TSLexer *lexer) {
 static bool scan_row_attribute_run(Scanner *s, TSLexer *lexer, bool brace_read) {
   do {
     s->attribute_items = 0;
+    s->row_attribute_run = true;
     bool valid = brace_read ? scan_inline_attribute_body(s, lexer)
                             : scan_valid_inline_attribute(s, lexer);
+    s->row_attribute_run = false;
     if (!valid || s->attribute_items == 0) return false;
     brace_read = false;
   } while (lexer->lookahead == '{');
@@ -11884,6 +11888,9 @@ static bool scan_value(Scanner *s, TSLexer *lexer, bool *empty) {
   if (empty) *empty = false;
   if (lexer->lookahead == '"' || lexer->lookahead == '\'') {
     char quote = (char)lexer->lookahead;
+    // Cells are split before their content is read (C2-B-169), but a pipe in a
+    // row attribute's value is none (C2-B-166).
+    bool in_row = !s->row_attribute_run && find_block(s, TABLE_ROW) != NULL;
     // Opening quote.
     advance(s, lexer);
     if (empty && lexer->lookahead == quote) *empty = true;
@@ -11894,6 +11901,7 @@ static bool scan_value(Scanner *s, TSLexer *lexer, bool *empty) {
         advance(s, lexer);
         return true;
       }
+      if (lexer->lookahead == '|' && in_row) return false;
       if (lexer->lookahead == '\\') {
         advance(s, lexer);
         if (lexer->eof(lexer) || at_line_end(lexer)) {
@@ -12583,6 +12591,12 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
   }
 
 no_attribute:
+  // The run ends at a cell border. As text of its own the brace keeps the
+  // internal lexer's attribute token from reading across the pipe.
+  if (lexer->lookahead == '|' && valid_symbols[LITERAL_RUN] && !valid_symbols[ERROR] && find_block(s, TABLE_ROW)) {
+    lexer->result_symbol = LITERAL_RUN;
+    return true;
+  }
   // NO ATTRIBUTE READING SURVIVED. When the `{` was glued to a `#` the comment
   // reading still is - the attribute machine gives up strictly before the
   // `#}` - so ask whether one closes, and leave the braces literal if none
@@ -22471,6 +22485,14 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         characters += 2;
         continue;
       }
+      // Cells are split before their content is read (C2-B-169).
+      if (current == '|' && find_block(s, TABLE_ROW)) {
+        if (!plain_prefix_end_column) plain_prefix_end_column = line_column(s, lexer);
+        if (!bracket_probe_pipe(s, &decision_probe, false)) break;
+        previous = ' ';
+        ++characters;
+        continue;
+      }
       if (current == '`') {
         if (!plain_prefix_end_column) plain_prefix_end_column = line_column(s, lexer);
         uint8_t width = consume_chars(s, lexer, '`');
@@ -24334,6 +24356,7 @@ static void init_scalars(Scanner *s) {
   s->caption_gap = 0;
   s->line_blank = false;
   s->attribute_block_line = false;
+  s->row_attribute_run = false;
   s->braced_probe_marker = 0;
   s->braced_probe_raw_closer = false;
   s->braced_probe_capped = false;
