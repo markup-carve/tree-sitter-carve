@@ -3810,6 +3810,9 @@ typedef struct {
   unsigned bracket_scans;
   bool no_comment_close[2];
   uint32_t no_comment_close_from[2];
+  // A footnote label read up to here met no `]` outside a comment, so none from
+  // before it closes.
+  uint32_t open_label_to;
   // Where the opener asked last closes.
   uint32_t bracket_close;
   // The probe reads an image's alt text.
@@ -16963,7 +16966,7 @@ static bool probe_marks_opener(const BracketProbe *probe, uint32_t at, char mark
 }
 
 static bool probe_image(Scanner *s, BracketProbe *probe, uint32_t text);
-static bool probe_comment_between(const BracketProbe *probe, uint32_t from, uint32_t to);
+static uint32_t probe_comment_between(const BracketProbe *probe, uint32_t from, uint32_t to);
 
 // An earlier scan read to the end every bracket reader shares, and too few `]`
 // stand between here and there to close `depth` brackets.
@@ -17007,20 +17010,22 @@ static bool probe_attribute_body(Scanner *s, BracketProbe *probe) {
 // (C2-I-087): a label leaves the probe behind its `]`, an empty one on it. Any
 // other bracket, an extension's included, leaves the probe where it is.
 static FootnoteLabelRead probe_footnote_atom(Scanner *s, BracketProbe *probe, uint32_t at) {
-  if (probe_opens_extension(probe, at)) return NO_FOOTNOTE_LABEL;
+  if (probe->position < probe->open_label_to || probe_opens_extension(probe, at)) return NO_FOOTNOTE_LABEL;
   TSLexer *lexer = &probe->lexer;
   uint32_t restart = probe->position, base = s->col_base;
   advance(s, lexer);
   bool bracket = false, label = footnote_label_scan(s, lexer, &bracket);
+  if (!label && lexer->lookahead != ']' && !probe->extension_cut) probe->open_label_to = probe->position;
   if (label && bracket) {
     uint32_t behind = probe->position;
     label = !footnote_tail_unfinished(s, lexer);
     bracket_probe_rewind(probe, behind);
   }
   // A comment in the label takes its closer (C2-I-024).
-  bool commented = label && probe_comment_between(probe, restart, probe->position);
+  uint32_t commented = label ? probe_comment_between(probe, restart, probe->position) : 0;
   if (label && !commented) return FOOTNOTE_LABEL_READ;
   if (!commented && lexer->lookahead == ']') return EMPTY_FOOTNOTE_LABEL;
+  if (commented) probe->open_label_to = commented;
   bracket_probe_rewind(probe, restart);
   s->col_base = base;
   return NO_FOOTNOTE_LABEL;
@@ -19335,16 +19340,16 @@ static bool footnote_tail_unfinished(Scanner *s, TSLexer *lexer) {
   return false;
 }
 
-// Whether the probe read past a `%%` that starts a comment on its line. In a
-// footnote label it takes the `]` behind it (C2-I-077).
-static bool probe_comment_between(const BracketProbe *probe, uint32_t from, uint32_t to) {
+// The place of the first `%%` the probe read past that starts a comment on its
+// line, or 0. In a footnote label it takes the `]` behind it (C2-I-077).
+static uint32_t probe_comment_between(const BracketProbe *probe, uint32_t from, uint32_t to) {
   for (uint32_t i = from + 2; i < to; ++i) {
     int32_t before = probe->characters.contents[i - 2].character;
     if ((before == ' ' || before == '\t') &&
         probe->characters.contents[i - 1].character == '%' &&
-        probe->characters.contents[i].character == '%') return true;
+        probe->characters.contents[i].character == '%') return i;
   }
-  return false;
+  return 0;
 }
 
 static bool probe_passed_comment(const BracketProbe *probe) {
