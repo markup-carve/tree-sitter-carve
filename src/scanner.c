@@ -15561,11 +15561,21 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
   // The bracket depth inside a `[^`, which ends at the next `]` whatever holds it (C2-I-087).
   unsigned label = 0;
   uint8_t unclosed_comments = 0;
+  // For each bare mark the braced depth plus one and the bracket depth of its opener.
+  uint8_t bare_depth[2] = {0};
+  unsigned bare_bracket[2] = {0};
+  // The bracket depth each braced opener stands at, whether a `:name` was just
+  // read, and a bit for each open bracket of a note or an extension.
+  unsigned nested_bracket[sizeof(nested)];
+  bool name = false;
+  uint32_t atom_brackets = 0;
   while (!lexer->eof(lexer) && (!probe || probe->position < before)) {
     bool after_space = last == ' ' || last == '\t' || last == '\n';
     int32_t before_c = last;
     last = lexer->lookahead;
     if (last == '^' && before_c == '[' && !label) label = bracket_depth;
+    bool named = name && before_c != ':';
+    name = last == ':' || (name && (carve_is_alnum_ascii(last) || last == '-' || last == '_'));
     if (at_line_end(lexer)) {
       last = '\n';
       if (in_row) {
@@ -15629,6 +15639,15 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
     }
     // Cells are split before their content is read (C2-B-169).
     if (c == '|' && in_row) return braced_closer_in_open_run(s, probe, capped ? 0 : pending, pending_position, pending_col_base, close_position);
+    unsigned outside = bracket_depth - (c == ']' && bracket_depth);
+    uint32_t atom_bit = outside < 32 ? UINT32_C(1) << outside : 0;
+    if (c == '[') atom_brackets = before_c == '^' || named ? atom_brackets | atom_bit : atom_brackets & ~atom_bit;
+    // A bracket construct removes the openers in it (C2-I-059).
+    if (c == ']' ? (atom_brackets & atom_bit) != 0 : before_c == ']' && (c == '(' || c == '[' || c == '{')) {
+      while (depth && nested_bracket[depth - 1] > outside) --depth;
+      for (unsigned k = 0; k < 2; ++k)
+        if (bare_bracket[k] > outside) bare_depth[k] = 0;
+    }
     if (c == '[') ++bracket_depth;
     if (c == ']') {
       if (bracket_depth) {
@@ -15690,6 +15709,7 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
           capped = true;
           continue;
         }
+        nested_bracket[depth] = bracket_depth;
         nested[depth++] = (char)m;
         continue;
       }
@@ -15703,6 +15723,7 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
           capped = true;
           continue;
         }
+        nested_bracket[depth] = bracket_depth;
         nested[depth++] = (char)m;
         advance(s, lexer);
       }
@@ -15730,12 +15751,33 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
     }
     unsigned opener = depth;
     while (opener > 0 && nested[opener - 1] != c) --opener;
-    if (c == marker || opener) {
+    bool bare = (c == '*' || c == '/') && (marker == '+' || marker == '-');
+    if (c == marker || opener || bare) {
       advance(s, lexer);
+      int32_t next = lexer->lookahead;
+      if (next == '}' && c != marker && !opener) continue;
+      if (bare && next != '}') {
+        // A bare pair that closes first removes the braced openers in it too (C2-I-059).
+        unsigned k = c == '/';
+        // Between two words the mark voids the pair (C2-I-053).
+        if (carve_is_word(before_c) && carve_is_word(next)) bare_depth[k] = 0;
+        if (bare_depth[k] && bare_depth[k] <= depth + 1 && bare_bracket[k] == bracket_depth) {
+          if (!after_space && before_c != c && next != c && !carve_is_word(next)) {
+            depth = bare_depth[k] - 1;
+            bare_depth[k] = 0;
+          }
+        } else if (!carve_is_word(before_c) && before_c != c && next != c && next != ' ' && next != '\t' && next != '\n') {
+          bare_depth[k] = depth + 1;
+          bare_bracket[k] = bracket_depth;
+        }
+        continue;
+      }
       if (lexer->lookahead == '}') {
         // Closing first, a pair removes the braced entries opened inside it (C2-I-059).
         if (opener) {
           depth = opener - 1;
+          for (unsigned k = 0; k < 2; ++k)
+            if (bare_depth[k] > opener) bare_depth[k] = 0;
           advance(s, lexer);
           continue;
         }
