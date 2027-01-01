@@ -21354,16 +21354,9 @@ static bool probe_span_behind_mark(Scanner *s, BracketProbe *probe) {
   s->blank_collapsed = collapsed;
   s->bracket_label_follows = label;
   const BracketProbeCharacter *caret = &probe->characters.contents[text];
-  if (!image && caret->character == '^') {
-    // The probes around it read `[^` to the next `]`: with no label, or with
-    // another bracket in it, the caret pair stays text.
-    bool filled = false;
-    while ((++caret)->character != ']' && caret->character != '[') {
-      if (caret->character == '\\') ++caret;
-      filled = filled || (caret->character != ' ' && caret->character != '\t');
-    }
-    if (filled && caret->character == ']') s->caret_ordinary |= CARET_SPAN_NEXT;
-  }
+  // The probe reads the `[^` of a `^[^` as a label, where it opens a note's content (C2-I-089).
+  if (!image && caret->character == '^' && !(caret[1].character == '[' && caret[2].character == '^'))
+    s->caret_ordinary |= CARET_SPAN_NEXT;
   return !image;
 }
 

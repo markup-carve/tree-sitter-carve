@@ -101,3 +101,45 @@ C2-I-074: a caret pair behind an exclamation mark hides no closer of a star
     (inline_link
       (link_text)
       (inline_link_destination))))
+
+====================================================================================================
+C2-I-035, C2-I-074: a span behind an exclamation mark starts with a caret before brackets or nothing
+====================================================================================================
+![^x[y]z]{.c}
+
+![^]{.c}
+
+![^ ]{.c}
+
+*a ![^x*[y] z]{.c}*
+---
+
+(document
+  (paragraph
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class)))))
+  (paragraph
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class)))))
+  (paragraph
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class)))))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (class)))))
+      (strong_end))))
