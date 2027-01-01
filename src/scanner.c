@@ -16757,6 +16757,31 @@ static bool probe_attribute_atom(Scanner *s, BracketProbe *probe) {
   return false;
 }
 
+typedef enum { NO_FOOTNOTE_LABEL, FOOTNOTE_LABEL_READ, EMPTY_FOOTNOTE_LABEL } FootnoteLabelRead;
+
+// From the `^` behind the `[` at `at`, where a caret pair is one atom
+// (C2-I-087): a label leaves the probe behind its `]`, an empty one on it. Any
+// other bracket, an extension's included, leaves the probe where it is.
+static FootnoteLabelRead probe_footnote_atom(Scanner *s, BracketProbe *probe, uint32_t at) {
+  if (probe_opens_extension(probe, at)) return NO_FOOTNOTE_LABEL;
+  TSLexer *lexer = &probe->lexer;
+  uint32_t restart = probe->position, base = s->col_base;
+  advance(s, lexer);
+  bool bracket = false, label = footnote_label_scan(s, lexer, &bracket);
+  if (label && bracket) {
+    uint32_t behind = probe->position;
+    label = !footnote_tail_unfinished(s, lexer);
+    bracket_probe_rewind(probe, behind);
+  }
+  // A comment in the label takes its closer (C2-I-024).
+  bool commented = label && probe_comment_between(probe, restart, probe->position);
+  if (label && !commented) return FOOTNOTE_LABEL_READ;
+  if (!commented && lexer->lookahead == ']') return EMPTY_FOOTNOTE_LABEL;
+  bracket_probe_rewind(probe, restart);
+  s->col_base = base;
+  return NO_FOOTNOTE_LABEL;
+}
+
 static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, InlineType *top) {
   TSLexer *lexer = &probe->lexer;
   bool in_row = find_block(s, TABLE_ROW) != NULL;
@@ -16891,28 +16916,15 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
       if (lexer->lookahead == '^' &&
           !(footnotes_atomic && !probe_open_holds_note(probe, open.contents, open.size)))
         caret_as_brackets = true;
-      if (lexer->lookahead == '^' && footnotes_atomic && !probe_opens_extension(probe, at) &&
+      if (lexer->lookahead == '^' && footnotes_atomic &&
           !probe_open_holds_note(probe, open.contents, open.size)) {
-        uint32_t restart = probe->position;
-        uint32_t base = s->col_base;
-        advance(s, lexer);
-        // A comment in the label takes its closer (C2-I-024).
-        bool bracket = false, label = footnote_label_scan(s, lexer, &bracket);
-        if (label && bracket) {
-          uint32_t behind = probe->position;
-          label = !footnote_tail_unfinished(s, lexer);
-          bracket_probe_rewind(probe, behind);
-        }
-        bool commented = label && probe_comment_between(probe, restart, probe->position);
-        if (label && !commented) {
+        FootnoteLabelRead label = probe_footnote_atom(s, probe, at);
+        if (label == FOOTNOTE_LABEL_READ) {
           // The label's own scan from behind its `[^` is bounded by the note.
           if (probe->position - 1 - at > widest) widest = probe->position - 1 - at;
           hidden_open = hidden_open || probe_holds_open(probe, at + 1, probe->position);
-          continue;
         }
-        if (!commented && lexer->lookahead == ']') continue;
-        bracket_probe_rewind(probe, restart);
-        s->col_base = base;
+        if (label != NO_FOOTNOTE_LABEL) continue;
       }
       array_push(&open, at);
       // Openers past the cap are cached by no scan, so each of them reads on.
@@ -17702,8 +17714,7 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
       bool note = inline_note || lexer->lookahead == '^';
       // A footnote label is one atom up to the next `]`, a `[` in it included (C2-I-087).
       if (!inline_note && note && !s->caret_ordinary && !find_inline(s, INLINE_NOTE)) {
-        advance(s, lexer);
-        if (footnote_label_ahead(s, lexer)) {
+        if (probe_footnote_atom(s, probe, restart - 1) == FOOTNOTE_LABEL_READ) {
           s->probe_skipped_opaque = true;
           skipped_opaque_run(s, probe, restart, bare);
           previous = 'x';
