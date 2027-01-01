@@ -24,7 +24,7 @@ Unclosed image destinations fill a long extension
       (content))))
 
 ================================================================================
-A mark closes behind an inline note that is text in a long cell
+C2-I-060: braced openers without a closer in the note of a long cell
 ================================================================================
 | a | *x ^[1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](xy] |
 
@@ -36,43 +36,7 @@ A mark closes behind an inline note that is text in a long cell
       (table_cell)
       (table_cell
         (inline_note
-          (content
-            (strong
-              (strong_begin)
-              (content)
-              (strong_end))))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))))))
+          (content))))))
 
 ================================================================================
 A mark closes behind code in a long cell

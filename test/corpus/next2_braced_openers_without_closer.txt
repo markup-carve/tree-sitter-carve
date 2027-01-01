@@ -16,3 +16,69 @@ C2-I-060: a braced opener that opens nothing closes no span before it
       (strong_begin)
       (content)
       (strong_end))))
+
+=======================================================================
+C2-I-060: the mark of a braced opener that opens nothing is no bare one
+=======================================================================
+*a /b [a{/*]
+
+a {*b* c
+
+*a {*b {*c*} d
+
+*a{** b
+
+*a {**} b
+---
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph)
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph))
+
+===========================================
+C2-I-060: nor does it close a combined span
+===========================================
+/*a {*/ b
+
+/*a [{*/ b
+---
+
+(document
+  (paragraph
+    (emphasis
+      (emphasis_begin)
+      (content)
+      (emphasis_end)))
+  (paragraph
+    (emphasis
+      (emphasis_begin)
+      (content)
+      (emphasis_end))))
+
+====================================================================
+C2-I-119: an unclosed code run hides no bracket from a braced opener
+====================================================================
+:x[{* [^*}`]
+---
+
+(document
+  (paragraph
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end))))
