@@ -17444,6 +17444,13 @@ static bool mark_closes_within(const BracketProbe *probe, char bare, uint32_t en
   return false;
 }
 
+// Does the probed text from `from` on hold a `mark`?
+static bool probe_holds(const BracketProbe *probe, uint32_t from, int32_t mark) {
+  for (uint32_t i = from; i < probe->position; ++i)
+    if (probe->characters.contents[i].character == mark) return true;
+  return false;
+}
+
 // `limit` 0 reads as the tokens are read and leaves the closer's index in
 // `closer_at`. Otherwise the read passes whole comment lines, up to `limit`.
 static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
@@ -17802,7 +17809,9 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
           bool closer = false;
           bool boundary = false;
           if (scan_inline_link_tail(s, lexer, bare, &closer, &boundary)) advance(s, lexer);
-          else if (closer) {
+          else if (closer || (!boundary && enclosing && enclosing->type <= DELETE &&
+                                probe_holds(probe, tail_restart, inline_marker(enclosing->type)))) {
+            // An unclosed tail is text, which may close the span around this one.
             bracket_probe_rewind(probe, tail_restart);
             s->col_base = tail_base;
           } else if (boundary) return false;
