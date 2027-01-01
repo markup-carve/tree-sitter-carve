@@ -190,6 +190,16 @@ static const Shape SHAPES[] = {
      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
      "\n", .scale = 4},
+    {"braced insert openers before one closer", "", "{+a ", "+}\n"},
+    {"braced delete openers before one closer", "", "{-a ", "-}\n"},
+    {"braced strong openers before one closer", "", "{*a ", "*}\n"},
+    {"braced emphasis openers before one closer", "", "{/a ", "/}\n"},
+    {"braced underline openers before one closer", "", "{_a ", "_}\n"},
+    {"braced strike openers before one closer", "", "{~a ", "~}\n"},
+    {"braced superscript openers before one closer", "", "{^a ", "^}\n"},
+    {"braced subscript openers before one closer", "", "{,a ", ",}\n"},
+    {"braced insert openers before one delete closer", "", "{+a ", "-}\n"},
+    {"braced delete openers before one insert closer", "", "{-a ", "+}\n"},
     {"a long word before a period", "See ", "abc123def0", ".pdf\n"},
     // Words of 260 characters, the scanner's LONG_WORD and more.
     {"long words joined by periods (#844)", "",

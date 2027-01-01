@@ -1825,6 +1825,12 @@ static uint32_t inline_depth(Scanner *s) {
   return depth;
 }
 
+// Openers that failed fill the cap, so the next one is text (C2-I-118). Asked
+// before its probe, or each of a long run reads on toward one far closer.
+static bool failed_openers_fill_cap(Scanner *s) {
+  return s->open_inline->size < MAX_NESTING_DEPTH / 2 && inline_depth(s) >= MAX_NESTING_DEPTH;
+}
+
 static Block *peek_block(Scanner *s);
 static bool is_attached_div(const Block *b) {
   return b && (b->type == DIV || b->type == FIGURE_GROUP) &&
@@ -12263,7 +12269,7 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
     }
     // A braced opener may nest inside its own kind (CARVE-P9-043). Without a
     // raw `X}` in the text the probe read, no later opener of the kind closes.
-    if (!missing && !opens) {
+    if (!missing && !opens && !failed_openers_fill_cap(s)) {
       s->braced_probe_marker = marker;
       s->braced_probe_raw_closer = false;
       s->braced_probe_capped = false;
@@ -15556,7 +15562,8 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
   uint8_t room = around + 1 >= sizeof(nested) ? 0 : (uint8_t)(sizeof(nested) - 1 - around);
   // Past the cap there is no closer. For the memoizing caller the host reads
   // on to the paragraph end, so the note covers every later opener.
-  bool capped = false, read_past_cap = s->braced_probe_marker == marker;
+  // Only the first few openers do, or a run before one raw closer reads the paragraph each.
+  bool capped = false, read_past_cap = s->braced_probe_marker == marker && inline_depth(s) < 16;
   int32_t last = marker;
   // The bracket depth inside a `[^`, which ends at the next `]` whatever holds it (C2-I-087).
   unsigned label = 0;
@@ -22862,7 +22869,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
       Inline *top_inline = peek_inline(s);
       bool row = find_block(s, TABLE_ROW) != NULL || (top_inline && keeps_missing_closers(top_inline->type));
       bool opens = false;
-      if (!carve_is_grapheme_extender(first_content) &&
+      if (!carve_is_grapheme_extender(first_content) && !failed_openers_fill_cap(s) &&
           !(!row && ((s->missing_closers | s->absent_closers) & bit))) {
         s->braced_probe_marker = inline_marker(kind);
         s->braced_probe_raw_closer = false;
@@ -22885,6 +22892,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         }
         lexer->result_symbol = token;
       } else {
+        push_phantom(s);
         lexer->result_symbol = BRACED_FALLBACK;
       }
       return true;
