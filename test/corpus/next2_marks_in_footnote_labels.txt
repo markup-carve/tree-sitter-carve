@@ -1,0 +1,23 @@
+================================================================================
+C2-I-087: a mark in a footnote label closes no span that stands open before it
+================================================================================
+*a [^c*:k[a]
+
+*a [^c*] b*
+---
+
+(document
+  (paragraph
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end)))
+      (strong_end))))
