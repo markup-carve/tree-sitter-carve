@@ -200,6 +200,7 @@ static const Shape SHAPES[] = {
     {"braced subscript openers before one closer", "", "{,a ", ",}\n"},
     {"braced insert openers before one delete closer", "", "{+a ", "-}\n"},
     {"braced delete openers before one insert closer", "", "{-a ", "+}\n"},
+    {"braced insert openers before open footnote labels", "", "{+[^a ", "+}\n"},
     {"a long word before a period", "See ", "abc123def0", ".pdf\n"},
     // Words of 260 characters, the scanner's LONG_WORD and more.
     {"long words joined by periods (#844)", "",
