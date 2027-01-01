@@ -15552,6 +15552,9 @@ static bool open_braced_of_marker(Scanner *s, int32_t c) {
   return false;
 }
 
+typedef enum { NO_FOOTNOTE_LABEL, FOOTNOTE_LABEL_READ, EMPTY_FOOTNOTE_LABEL } FootnoteLabelRead;
+static FootnoteLabelRead probe_footnote_atom(Scanner *s, BracketProbe *probe, uint32_t at);
+
 // `local` becomes the reader where the caller has none and the text behind a
 // code run has to be read again; the caller frees it.
 static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketProbe *probe, uint32_t *close_position, uint32_t before, BracketProbe *local) {
@@ -15586,6 +15589,9 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
   int32_t last = marker;
   // The bracket depth inside a `[^`, which ends at the next `]` whatever holds it (C2-I-087).
   unsigned label = 0;
+  // One that did not close was read to the paragraph end; no later one is tried.
+  bool unread_label = false;
+  bool image = false;
   uint8_t unclosed_comments = 0;
   // For each bare mark the braced depth plus one and the bracket depth of its opener.
   uint8_t bare_depth[2] = {0};
@@ -15601,7 +15607,29 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
     bool after_space = last == ' ' || last == '\t' || last == '\n';
     int32_t before_c = last;
     last = lexer->lookahead;
-    if (last == '^' && before_c == '[' && !label) label = bracket_depth;
+    if (last == '^' && before_c == '[' && !label) {
+      // A label is one atom (C2-I-087), but in a note the pair is ordinary
+      // (C2-I-089) and behind a `!` it may be a span.
+      uint32_t open_atoms = bracket_depth < 32 ? atom_brackets & ((UINT32_C(1) << bracket_depth) - 1) : atom_brackets;
+      if (!unread_label && !open_atoms && !image && !find_inline(s, INLINE_NOTE)) {
+        if (!probe) {
+          *local = bracket_probe_new(s, lexer);
+          probe = local;
+          lexer = &local->lexer;
+        }
+        uint32_t caret = probe->position, base = s->col_base;
+        if (probe_footnote_atom(s, probe, caret ? caret - 1 : 0) == FOOTNOTE_LABEL_READ) {
+          --bracket_depth;
+          if (pending > bracket_depth) pending = 0;
+          last = 'x';
+          continue;
+        }
+        bracket_probe_rewind(probe, caret);
+        s->col_base = base;
+        unread_label = true;
+      }
+      label = bracket_depth;
+    }
     bool named = name && before_c != ':';
     name = last == ':' || (name && (carve_is_alnum_ascii(last) || last == '-' || last == '_'));
     if (at_line_end(lexer)) {
@@ -15669,6 +15697,7 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
     if (c == '|' && in_row) return braced_closer_in_open_run(s, probe, capped ? 0 : pending, pending_position, pending_col_base, close_position);
     unsigned outside = bracket_depth - (c == ']' && bracket_depth);
     uint32_t atom_bit = outside < 32 ? UINT32_C(1) << outside : 0;
+    if (c == '[') image = before_c == '!';
     if (c == '[') atom_brackets = before_c == '^' || named ? atom_brackets | atom_bit : atom_brackets & ~atom_bit;
     // A bracket construct removes the openers in it (C2-I-059).
     if (c == ']' ? (atom_brackets & atom_bit) != 0 : before_c == ']' && (c == '(' || c == '[' || c == '{')) {
@@ -16953,8 +16982,6 @@ static bool probe_attribute_body(Scanner *s, BracketProbe *probe) {
   s->col_base = base;
   return false;
 }
-
-typedef enum { NO_FOOTNOTE_LABEL, FOOTNOTE_LABEL_READ, EMPTY_FOOTNOTE_LABEL } FootnoteLabelRead;
 
 // From the `^` behind the `[` at `at`, where a caret pair is one atom
 // (C2-I-087): a label leaves the probe behind its `]`, an empty one on it. Any
