@@ -17479,6 +17479,14 @@ static bool probe_holds(const BracketProbe *probe, uint32_t from, int32_t mark) 
 
 // `limit` 0 reads as the tokens are read and leaves the closer's index in
 // `closer_at`. Otherwise the read passes whole comment lines, up to `limit`.
+// The innermost open entry but for brackets that are text: those hide no closer
+// of the span around them.
+static Inline *inline_around_text_brackets(Scanner *s) {
+  uint32_t open = s->open_inline->size;
+  while (open && (*array_get(s->open_inline, open - 1))->type == LITERAL_BRACKET) --open;
+  return open ? *array_get(s->open_inline, open - 1) : NULL;
+}
+
 static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
                                    bool *combined_literal, uint32_t limit, uint32_t *closer_at) {
   TSLexer *lexer = &probe->lexer;
@@ -17553,7 +17561,7 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
       s->probe_reached_end = true;
       return false;
     }
-    Inline *enclosing = peek_inline(s);
+    Inline *enclosing = inline_around_text_brackets(s);
     if (enclosing && (enclosing->flags & INLINE_BRACED) &&
         enclosing->type != EXTENSION && enclosing->type != SQUARE_BRACKET_SPAN && enclosing->type != INLINE_NOTE &&
         bare != inline_marker(enclosing->type) && c == inline_marker(enclosing->type)) {
@@ -21981,10 +21989,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     return true;
   }
 
-  Inline *slash_scope = peek_inline(s);
-  // Brackets that are text hide no closer of the span around them.
-  for (uint32_t i = s->open_inline->size; slash_scope && slash_scope->type == LITERAL_BRACKET;)
-    slash_scope = --i ? *array_get(s->open_inline, i - 1) : NULL;
+  Inline *slash_scope = inline_around_text_brackets(s);
   if (valid_symbols[NON_WHITESPACE_CHECK] && valid_symbols[LITERAL_SLASH_BOUNDARY] &&
       !valid_symbols[ERROR] && lexer->lookahead == '*' && slash_scope &&
       slash_scope->type == STRONG) {
