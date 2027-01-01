@@ -15788,19 +15788,22 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
     }
     // A mark that closes alone leaves no such pair.
     if (s->combined_probe && (s->combined_raw_closer || s->combined_raw_strong_closer)) combined = false;
-    // The pair of a `/*` around this opener, closing first, removes it (C2-I-059).
-    if (combined && c == '*' && !bracket_depth && !bare_depth[0] && !after_space && before_c != c && before_c != '{') {
+    // The pair of a `/*` around this opener, closing first, removes it
+    // (C2-I-059), and so does one of its marks that closes alone.
+    if (combined && (c == '*' || c == '/') && !bracket_depth && !bare_depth[c == '/'] && !after_space &&
+        before_c != c && before_c != '{') {
       if (!probe) {
         *local = bracket_probe_new(s, lexer);
         probe = local;
         lexer = &local->lexer;
       }
-      uint32_t star = probe->position, base = s->col_base;
+      uint32_t mark = probe->position, base = s->col_base;
       advance(s, lexer);
-      bool slash = lexer->lookahead == '/';
-      advance(s, lexer);
-      bool closes = slash && lexer->lookahead != '}' && !carve_is_word(lexer->lookahead) && !carve_is_grapheme_extender(lexer->lookahead);
-      bracket_probe_rewind(probe, star);
+      bool pair = c == '*' && lexer->lookahead == '/';
+      if (pair) advance(s, lexer);
+      int32_t next = lexer->lookahead;
+      bool closes = (pair || (s->combined_probe && !depth && next != c)) && next != '}' && !carve_is_word(next) && !carve_is_grapheme_extender(next);
+      bracket_probe_rewind(probe, mark);
       s->col_base = base;
       if (closes) return false;
     }

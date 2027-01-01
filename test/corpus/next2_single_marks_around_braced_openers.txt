@@ -1,0 +1,53 @@
+================================================================================
+C2-I-059: a slash alone closes a pair around a braced insertion
+================================================================================
+{+a /*b {+c/ d+}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (emphasis
+          (emphasis_begin)
+          (content)
+          (emphasis_end)))
+      (insert_end))))
+
+================================================================================
+C2-I-059: a star alone closes a pair around a braced insertion
+================================================================================
+{+a /*b {+c* d+}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end)))
+      (insert_end))))
+
+================================================================================
+C2-I-059: a slash alone closes a pair around a braced deletion
+================================================================================
+{-a /*b {-c/ d-}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (delete
+      (delete_begin)
+      (content
+        (emphasis
+          (emphasis_begin)
+          (content)
+          (emphasis_end)))
+      (delete_end))))
