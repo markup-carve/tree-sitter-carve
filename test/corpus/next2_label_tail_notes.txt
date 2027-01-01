@@ -10,7 +10,11 @@ Angle pair behind a hidden extension closer in a longer payload
   (paragraph
     (extension_inline
       (extension_marker_begin)
-      content: (content))))
+      content: (content
+        (verbatim
+          begin_marker: (verbatim_marker_begin)
+          content: (content)
+          end_marker: (verbatim_marker_end))))))
 
 ================================================================================
 Unclosed destinations behind link labels

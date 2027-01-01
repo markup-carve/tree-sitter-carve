@@ -187,4 +187,8 @@ Text ^[:x[`]`] b]
       (content
         (extension_inline
           (extension_marker_begin)
-          (content))))))
+          (content
+            (verbatim
+              (verbatim_marker_begin)
+              (content)
+              (verbatim_marker_end))))))))
