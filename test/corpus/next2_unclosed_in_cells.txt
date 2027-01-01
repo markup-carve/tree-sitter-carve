@@ -72,10 +72,6 @@ A mark closes behind an inline note that is text in a long cell
         (strong
           (strong_begin)
           (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
           (strong_end))))))
 
 ================================================================================

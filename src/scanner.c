@@ -17568,6 +17568,11 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
         unclosed_braced |= brace_bit;
         bracket_probe_rewind(probe, comment_restart);
         s->col_base = comment_base;
+        // The mark of a braced opener that opens nothing closes nothing either.
+        previous = marker;
+        advance(s, lexer);
+        ++characters;
+        continue;
       }
       previous = c;
       ++characters;
