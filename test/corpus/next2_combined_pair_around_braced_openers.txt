@@ -1,0 +1,71 @@
+================================================================================
+C2-I-059: a slash and star pair that closes first removes the insertion opened in it
+================================================================================
+{+a /*b {+c*/ d+}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (bold_italic
+          (bold_italic_begin)
+          (content)
+          (bold_italic_end)))
+      (insert_end))))
+
+================================================================================
+C2-I-059: a slash and star pair that closes first removes the deletion opened in it
+================================================================================
+{-a /*b {-c*/ d-}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (delete
+      (delete_begin)
+      (content
+        (bold_italic
+          (bold_italic_begin)
+          (content)
+          (bold_italic_end)))
+      (delete_end))))
+
+================================================================================
+C2-I-059: a slash and star pair that closes first removes two openers in it
+================================================================================
+/*b {+c {-d*/ e-} f+}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (bold_italic
+      (bold_italic_begin)
+      (content)
+      (bold_italic_end))))
+
+================================================================================
+C2-I-059: a slash and star pair in an insertion leaves the pair around it open
+================================================================================
+/*b {+c /*d*/ e+} f*/
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (bold_italic
+      (bold_italic_begin)
+      (content
+        (insert
+          (insert_begin)
+          (content
+            (bold_italic
+              (bold_italic_begin)
+              (content)
+              (bold_italic_end)))
+          (insert_end)))
+      (bold_italic_end))))

@@ -15576,6 +15576,8 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
   unsigned nested_bracket[sizeof(nested)];
   bool name = false;
   uint32_t atom_brackets = 0;
+  // A `/*` is open around this opener, or being decided.
+  bool combined = s->combined_probe || find_inline_in_scope(s, BOLD_ITALIC);
   while (!lexer->eof(lexer) && (!probe || probe->position < before)) {
     bool after_space = last == ' ' || last == '\t' || last == '\n';
     int32_t before_c = last;
@@ -15736,9 +15738,29 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
       }
       continue;
     }
+    // A mark that closes alone leaves no such pair.
+    if (s->combined_probe && (s->combined_raw_closer || s->combined_raw_strong_closer)) combined = false;
+    // The pair of a `/*` around this opener, closing first, removes it (C2-I-059).
+    if (combined && c == '*' && !bracket_depth && !bare_depth[0] && !after_space && before_c != c && before_c != '{') {
+      if (!probe) {
+        *local = bracket_probe_new(s, lexer);
+        probe = local;
+        lexer = &local->lexer;
+      }
+      uint32_t star = probe->position, base = s->col_base;
+      advance(s, lexer);
+      bool slash = lexer->lookahead == '/';
+      advance(s, lexer);
+      bool closes = slash && lexer->lookahead != '}' && !carve_is_word(lexer->lookahead) && !carve_is_grapheme_extender(lexer->lookahead);
+      bracket_probe_rewind(probe, star);
+      s->col_base = base;
+      if (closes) return false;
+    }
     // The first pair closed wins (C2-I-059): a closer of a span open around
     // this opener, met first, removes it.
-    if (depth == 0 && bracket_depth == 0 && c != marker && marker_of_open_inline(s, c)) {
+    bool pairs_inside = combined && ((c == '*' && !find_inline_in_scope(s, STRONG)) || (c == '/' && !find_inline_in_scope(s, EMPHASIS))) &&
+                        !open_braced_of_marker(s, c);
+    if (depth == 0 && bracket_depth == 0 && c != marker && !pairs_inside && marker_of_open_inline(s, c)) {
       advance(s, lexer);
       int32_t next = lexer->lookahead;
       InlineType kind;
@@ -15758,7 +15780,7 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
     }
     unsigned opener = depth;
     while (opener > 0 && nested[opener - 1] != c) --opener;
-    bool bare = (c == '*' || c == '/') && (marker == '+' || marker == '-');
+    bool bare = (c == '*' || c == '/') && (marker == '+' || marker == '-' || combined);
     if (c == marker || opener || bare) {
       advance(s, lexer);
       int32_t next = lexer->lookahead;
@@ -22568,6 +22590,7 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         if (lexer->lookahead != '%' && lexer->lookahead != '#') {
           char marker = (char)lexer->lookahead;
           advance(s, lexer);
+          bool raw_closer = s->combined_raw_closer, raw_strong_closer = s->combined_raw_strong_closer;
           if (braced_closer_ahead(s, lexer, marker)) {
             advance(s, lexer);
             previous = 'x';
@@ -22577,6 +22600,8 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
           // A mark behind a brace that opens nothing is part of its text (C2-I-060).
           bracket_probe_rewind(&decision_probe, brace_restart + 1);
           s->col_base = brace_base;
+          s->combined_raw_closer = raw_closer;
+          s->combined_raw_strong_closer = raw_strong_closer;
           previous = '{';
           ++characters;
           if (marker != '+' && marker != '-' && lexer->lookahead == marker) {
