@@ -65,3 +65,21 @@ C2-I-089: an opener in a bracket that is no label opens an insertion
       (insert_begin)
       (content)
       (insert_end))))
+
+==================================================================================
+C2-I-089: a caret pair of a note that is text is no label in a braced closer probe
+==================================================================================
+^[{*[^a[b]*}]
+---
+
+(document
+  (paragraph))
+
+==================================================================
+C2-I-089: the same in a braced underline, with a second caret pair
+==================================================================
+^[{_a [^a[b] c_} [^d]]
+---
+
+(document
+  (paragraph))

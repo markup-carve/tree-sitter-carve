@@ -15614,7 +15614,7 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
       // A label is one atom (C2-I-087), but in a note the pair is ordinary
       // (C2-I-089) and behind a `!` it may be a span.
       uint32_t open_atoms = bracket_depth < 32 ? atom_brackets & ((UINT32_C(1) << bracket_depth) - 1) : atom_brackets;
-      if (!unread_label && !open_atoms && !image && !find_inline(s, INLINE_NOTE)) {
+      if (!unread_label && !open_atoms && !image && !s->caret_ordinary && !find_inline(s, INLINE_NOTE)) {
         if (!probe) {
           *local = bracket_probe_new(s, lexer);
           probe = local;
