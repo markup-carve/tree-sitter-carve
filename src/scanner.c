@@ -15590,7 +15590,7 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
   // The bracket depth inside a `[^`, which ends at the next `]` whatever holds it (C2-I-087).
   unsigned label = 0;
   // One that did not close was read to the paragraph end; no later one is tried.
-  bool unread_label = false;
+  bool unread_label = s->close_none_ahead;
   bool image = false;
   uint8_t unclosed_comments = 0;
   // For each bare mark the braced depth plus one and the bracket depth of its opener.
@@ -16250,6 +16250,8 @@ static bool link_label_ahead(Scanner *s, TSLexer *lexer) {
   return label;
 }
 
+static bool footnote_label_ahead(Scanner *s, TSLexer *lexer);
+
 // Past its first line break the run reads through `probe`, so each later line
 // can be tested for a paragraph end (#793). `*reading` says the probe is live.
 static bool plain_bracket_run_scan(Scanner *s, TSLexer *lexer, BracketProbe *probe, bool *reading) {
@@ -16288,6 +16290,16 @@ static bool plain_bracket_run_scan(Scanner *s, TSLexer *lexer, BracketProbe *pro
     // See `plain_run_note`: the depth cannot fall this far.
     if (noted && prefix > 1 && prefix > s->plain_run_drop) return false;
     advance(s, lexer);
+    // In `[^}` the caret closes an open superscript, unless a label is read (C2-I-087).
+    if (prefix == 1 && lexer->lookahead == '^' && open_braced_of_marker(s, '^')) {
+      mark_end(s, lexer);
+      *probe = bracket_probe_new(s, lexer);
+      *reading = true;
+      advance(s, &probe->lexer);
+      if (probe->lexer.lookahead != '}' || footnote_label_ahead(s, &probe->lexer)) return false;
+      probe->lexer.result_symbol = LITERAL_RUN;
+      return true;
+    }
     while (lexer->lookahead == ' ' || lexer->lookahead == '\t') advance(s, lexer);
   }
   if (prefix < 2) return false;
