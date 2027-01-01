@@ -1,0 +1,20 @@
+==================================================================
+C2-I-049: a slash and star that open nothing keep a later autolink
+==================================================================
+/*b <a@b.c> c
+
+a /*b<a@b.c>
+
+/*b <https://a.b>
+
+/*b <a b
+---
+
+(document
+  (paragraph
+    (autolink))
+  (paragraph
+    (autolink))
+  (paragraph
+    (autolink))
+  (paragraph))
