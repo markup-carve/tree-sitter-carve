@@ -15803,7 +15803,8 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
       uint32_t mark = probe->position, base = s->col_base;
       advance(s, lexer);
       int32_t next = lexer->lookahead;
-      bool closes = s->combined_probe && !depth && next != c && (next != '}' || !open_braced_of_marker(s, c)) &&
+      bool closes = s->combined_probe && !depth && next != c &&
+                    (next != '}' || (c != marker && !open_braced_of_marker(s, c))) &&
                     !carve_is_word(next) && !carve_is_grapheme_extender(next);
       if (!closes && c == '*' && next == '/') {
         advance(s, lexer);
