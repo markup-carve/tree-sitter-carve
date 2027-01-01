@@ -12196,22 +12196,24 @@ static bool parse_open_curly_bracket(Scanner *s, TSLexer *lexer,
     char marker = (char)lexer->lookahead;
     bool root_scope = !peek_inline(s) && !find_block(s, TABLE_ROW);
     uint16_t bit = (uint16_t)(1 << (brace_kind - EMPHASIS));
-    // The note rules out `{XX}` too, so nothing behind the mark is read.
+    // Neither has a bare kind, and a dash, a sign or an operator may start there.
+    bool dash_or_plus = marker == '-' || marker == '+';
+    // The note rules out `{XX}` too, so at most one character behind the mark is read.
     Inline *top_inline = peek_inline(s);
     bool row = find_block(s, TABLE_ROW) != NULL || (top_inline && keeps_missing_closers(top_inline->type));
     if (!row && ((s->missing_closers | s->absent_closers) & bit) && !braced_same_kind_blocked(s, brace_kind)) {
       advance(s, lexer);
-      mark_end(s, lexer);
+      if (!dash_or_plus || lexer->lookahead == '}') mark_end(s, lexer);
       push_phantom(s);
       lexer->result_symbol = LITERAL_RUN;
       return true;
     }
     advance(s, lexer);
     // The mark of a braced opener that opens nothing is no bare one (C2-I-060).
-    mark_end(s, lexer);
+    if (!dash_or_plus || lexer->lookahead == '}') mark_end(s, lexer);
     // The empty `{XX}` of an emphasis kind is text as a whole; its `X}`
     // closes nothing. Insert and delete do not nest (`{--}` is an en dash).
-    if (lexer->lookahead == marker && marker != '-' && marker != '+') {
+    if (lexer->lookahead == marker && !dash_or_plus) {
       advance(s, lexer);
       if (lexer->lookahead == '}') {
         advance(s, lexer);
