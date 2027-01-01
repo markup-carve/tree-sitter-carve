@@ -16737,6 +16737,10 @@ static bool probe_opens_extension(const BracketProbe *probe, uint32_t at) {
     --name;
   }
   if (!name || name == at || probe->characters.contents[name - 1].character != ':') return false;
+  // `EXTENSION_NAME` in grammar.js: no digit or hyphen leads, no `-` or `_` ends.
+  int32_t first = probe->characters.contents[name].character;
+  if ((first >= '0' && first <= '9') || first == '-' ||
+      !carve_is_alnum_ascii(probe->characters.contents[at - 1].character)) return false;
   uint32_t colon = name - 1;
   if (!colon) return true;
   int32_t before = probe->characters.contents[colon - 1].character;
