@@ -16316,16 +16316,30 @@ static bool footnote_label_ahead(Scanner *s, TSLexer *lexer) {
   return footnote_label_scan(s, lexer, &bracket);
 }
 
+static bool bracket_probe_pipe(Scanner *s, BracketProbe *probe, bool opaque);
+
 static bool footnote_label_scan(Scanner *s, TSLexer *lexer, bool *bracket) {
   if (close_none_holds(s, lexer)) return false;
   BracketProbe *probe = lexer->advance == bracket_probe_advance ? (BracketProbe *)lexer : NULL;
-  bool filled = false;
+  bool filled = false, in_row = find_block(s, TABLE_ROW) != NULL;
   while (!lexer->eof(lexer)) {
     int32_t c = lexer->lookahead;
     if (c == ']') {
       if (!filled) return false;
       advance(s, lexer);
       return true;
+    }
+    // Cells are split before their content is read (C2-B-169).
+    if (c == '|' && probe && in_row) {
+      const BracketProbeCharacter *pipe = &probe->characters.contents[probe->position];
+      uint32_t at = probe->position, base = s->col_base;
+      if (!bracket_probe_pipe(s, probe, pipe->row_ticks || pipe->escaped_pipe)) {
+        bracket_probe_rewind(probe, at);
+        s->col_base = base;
+        return false;
+      }
+      filled = true;
+      continue;
     }
     if (at_line_end(lexer)) {
       if (one_line_host(s)) {
@@ -16476,6 +16490,7 @@ static bool probe_scan_until_bracket_close(Scanner *s, TSLexer *lexer,
     return false;
   }
   BracketProbe *reader = probe ? probe : track ? track->probe : NULL;
+  bool in_row = find_block(s, TABLE_ROW) != NULL;
   unsigned depth = 0;
   // The caller may have skipped the blanks behind the `[`.
   bool blank = reader ? reader->after_blank : s->host_previous == ' ' || s->host_previous == '\t';
@@ -16537,6 +16552,12 @@ static bool probe_scan_until_bracket_close(Scanner *s, TSLexer *lexer,
     } else if (lexer->lookahead == '\\') {
       advance(s, lexer);
       advance(s, lexer);
+    } else if (lexer->lookahead == '|' && reader && in_row) {
+      const BracketProbeCharacter *pipe = &reader->characters.contents[reader->position];
+      if (!bracket_probe_pipe(s, reader, pipe->row_ticks || pipe->escaped_pipe)) {
+        if (track) track->hidden = true;
+        return false;
+      }
     } else if (at_line_end(lexer)) {
       last = '\n';
       if (reader && one_line_host(s)) {
