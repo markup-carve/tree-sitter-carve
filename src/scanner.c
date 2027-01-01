@@ -22362,9 +22362,10 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         uint8_t width = consume_chars(s, lexer, '`');
         uint32_t behind = decision_probe.position, behind_base = s->col_base;
         VerbatimRunEnd end = read_verbatim_run(s, lexer, width, 1, false);
-        if (end == VerbatimRunReachesSpanCloser) { combined_pair = true; break; }
+        bool closes = end == VerbatimRunReachesSpanCloser;
+        if (closes && opener_has_content) { combined_pair = true; break; }
         // An unclosed run is text (C2-I-119).
-        if (end == VerbatimRunReachesBlockEnd) {
+        if (closes || end == VerbatimRunReachesBlockEnd) {
           bracket_probe_rewind(&decision_probe, behind);
           s->col_base = behind_base;
           previous = '`';

@@ -1,5 +1,5 @@
 ==================================================================
-C2-I-049: a slash and star that open nothing keep a later autolink
+C2-I-051: a slash and star that open nothing keep a later autolink
 ==================================================================
 /*b <a@b.c> c
 

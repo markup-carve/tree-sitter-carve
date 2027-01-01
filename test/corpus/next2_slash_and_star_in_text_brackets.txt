@@ -1,5 +1,5 @@
 ==================================================================
-C2-I-049: a strong closer behind a slash in brackets that are text
+C2-I-048: a strong closer behind a slash in brackets that are text
 ==================================================================
 *a [/*]
 
