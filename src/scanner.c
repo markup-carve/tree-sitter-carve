@@ -15556,7 +15556,7 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
   uint8_t room = around + 1 >= sizeof(nested) ? 0 : (uint8_t)(sizeof(nested) - 1 - around);
   // Past the cap there is no closer. For the memoizing caller the host reads
   // on to the paragraph end, so the note covers every later opener.
-  bool capped = false, read_past_cap = !probe && s->braced_probe_marker == marker;
+  bool capped = false, read_past_cap = s->braced_probe_marker == marker;
   int32_t last = marker;
   // The bracket depth inside a `[^`, which ends at the next `]` whatever holds it (C2-I-087).
   unsigned label = 0;
@@ -15674,8 +15674,10 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
         // is the empty `{XX}`, which is text.
         advance(s, lexer);
         if (lexer->lookahead == marker) {
+          bool raw_closer = s->braced_probe_raw_closer;
           advance(s, lexer);
           if (lexer->lookahead == '}') {
+            s->braced_probe_raw_closer = raw_closer;
             advance(s, lexer);
             continue;
           }
