@@ -16891,7 +16891,7 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
       if (lexer->lookahead == '^' &&
           !(footnotes_atomic && !probe_open_holds_note(probe, open.contents, open.size)))
         caret_as_brackets = true;
-      if (lexer->lookahead == '^' && footnotes_atomic &&
+      if (lexer->lookahead == '^' && footnotes_atomic && !probe_opens_extension(probe, at) &&
           !probe_open_holds_note(probe, open.contents, open.size)) {
         uint32_t restart = probe->position;
         uint32_t base = s->col_base;
