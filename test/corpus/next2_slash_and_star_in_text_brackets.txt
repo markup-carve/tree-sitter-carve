@@ -1,0 +1,33 @@
+==================================================================
+C2-I-049: a strong closer behind a slash in brackets that are text
+==================================================================
+*a [/*]
+
+*{*[/*]
+
+*{/[/*]
+
+*a [b /*]
+---
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))

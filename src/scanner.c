@@ -21974,6 +21974,9 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   }
 
   Inline *slash_scope = peek_inline(s);
+  // Brackets that are text hide no closer of the span around them.
+  for (uint32_t i = s->open_inline->size; slash_scope && slash_scope->type == LITERAL_BRACKET;)
+    slash_scope = --i ? *array_get(s->open_inline, i - 1) : NULL;
   if (valid_symbols[NON_WHITESPACE_CHECK] && valid_symbols[LITERAL_SLASH_BOUNDARY] &&
       !valid_symbols[ERROR] && lexer->lookahead == '*' && slash_scope &&
       slash_scope->type == STRONG) {
