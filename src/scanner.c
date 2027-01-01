@@ -20670,6 +20670,7 @@ static bool is_operator_character(int32_t c) {
 
 static bool parse_span_end(Scanner *s, TSLexer *lexer, InlineType element,
                            TokenType token);
+static bool span_behind_mark(Scanner *s, TSLexer *host);
 
 // Inside a braced highlight or delete, keep its `=}` or `-}` closer out of
 // a neighboring operator run. The internal lexer cannot see the open span.
@@ -20687,6 +20688,18 @@ static int scan_braced_operator_run(Scanner *s, TSLexer *lexer,
     if (valid_symbols[end] && parse_span_end(s, lexer, open->type, end)) return 1;
     mark_end(s, lexer);
     length = 1;
+  } else if (length == 0 && lexer->lookahead == '!') {
+    mark_end(s, lexer);
+    advance(s, lexer);
+    // A lone `!` is no run, and before a span it is text (C2-I-074).
+    if (lexer->lookahead == '[') {
+      if (!valid_symbols[MARK_BEFORE_SPAN] || !span_behind_mark(s, lexer)) return -1;
+      lexer->result_symbol = MARK_BEFORE_SPAN;
+      return 1;
+    }
+    mark_end(s, lexer);
+    length = 1;
+    has_sign = true;
   }
   while (is_operator_character(lexer->lookahead)) {
     int32_t current = lexer->lookahead;
@@ -21152,13 +21165,11 @@ static bool plus_minus_asked(Scanner *s, const int32_t marks[MARKS_READ]) {
          (marks[2] != '-' || (marks[3] == '}' && braced_open(s, DELETE)));
 }
 
-// From a `!`: a bracket behind it forms a span and no image.
-static bool span_behind_mark(Scanner *s, BracketProbe *probe) {
+// From the `[` behind a `!`: the bracket forms a span and no image.
+static bool probe_span_behind_mark(Scanner *s, BracketProbe *probe) {
   // Past the cap a bracket is text (C2-I-118) and the notes bound no probe.
   if (inline_depth(s) >= MAX_NESTING_DEPTH) return false;
   TSLexer *lexer = &probe->lexer;
-  advance(s, lexer);
-  if (lexer->lookahead != '[') return false;
   advance(s, lexer);
   uint32_t text = probe->position, base = s->col_base;
   // A destination or a label is not read: no block stands right behind the `]`.
@@ -21182,6 +21193,13 @@ static bool span_behind_mark(Scanner *s, BracketProbe *probe) {
   return !image;
 }
 
+static bool span_behind_mark(Scanner *s, TSLexer *host) {
+  BracketProbe probe = bracket_probe_new(s, host);
+  bool span = probe_span_behind_mark(s, &probe);
+  array_delete(&probe.characters);
+  return span;
+}
+
 /// Before a bracket that forms a span and no image a `!` is text (C2-I-074).
 /// Without this zero-width token the lexer would take the `![` whole, and the
 /// attribute block would have no host.
@@ -21189,11 +21207,9 @@ static bool scan_mark_before_span(Scanner *s, TSLexer *lexer, const bool *valid_
   if (!valid_symbols[MARK_BEFORE_SPAN] || valid_symbols[ERROR] || lexer->lookahead != '!' ||
       s->host_advances) return false;
   mark_end(s, lexer);
-  BracketProbe probe = bracket_probe_new(s, lexer);
-  bool span = span_behind_mark(s, &probe);
-  array_delete(&probe.characters);
+  advance(s, lexer);
   lexer->result_symbol = MARK_BEFORE_SPAN;
-  return span;
+  return lexer->lookahead == '[' && span_behind_mark(s, lexer);
 }
 
 /// `(tm)`, and `+-` where neither neighbor is another `+` or `-` (C2-I-117),
@@ -24117,7 +24133,10 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     bool span = false;
     if (!host_line && at_mark && valid_symbols[MARK_BEFORE_SPAN] && !valid_symbols[ERROR]) {
       bracket_probe_rewind(&probe, 0);
-      span = probe.lexer.lookahead == '!' && span_behind_mark(s, &probe);
+      if (probe.lexer.lookahead == '!') {
+        advance(s, &probe.lexer);
+        span = probe.lexer.lookahead == '[' && probe_span_behind_mark(s, &probe);
+      }
     }
     array_delete(&probe.characters);
     if (span) {

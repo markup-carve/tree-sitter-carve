@@ -1,0 +1,109 @@
+================================================================================
+C2-I-074: an exclamation mark before a span in a highlight or a deletion is text
+================================================================================
+{=x ![[a]{k="]"}]{.c} y=}
+
+{=x ![a]{.c} y=}
+
+{-x ![a]{.c} y-}
+
+{=![a]{.c}=}
+
+next *b*
+---
+
+(document
+  (paragraph
+    (highlighted
+      (highlighted_begin)
+      (content
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (key_value
+                (key)
+                (value))))))
+      (highlighted_end)))
+  (paragraph
+    (highlighted
+      (highlighted_begin)
+      (content
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (class)))))
+      (highlighted_end)))
+  (paragraph
+    (delete
+      (delete_begin)
+      (content
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (class)))))
+      (delete_end)))
+  (paragraph
+    (highlighted
+      (highlighted_begin)
+      (content
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (class)))))
+      (highlighted_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))
+
+================================================================================
+C2-I-074: images and operators in a highlight or a deletion keep their reading
+================================================================================
+{=x ![a](u) y=}
+
+{=x != ! y=}
+
+{=x !=}
+
+{-x !! y-}
+
+{-x ![a] y-}
+---
+
+(document
+  (paragraph
+    (highlighted
+      (highlighted_begin)
+      (content
+        (inline_image
+          (image_description)
+          (inline_link_destination)))
+      (highlighted_end)))
+  (paragraph
+    (highlighted
+      (highlighted_begin)
+      (content
+        (braced_operator_run))
+      (highlighted_end)))
+  (paragraph
+    (highlighted
+      (highlighted_begin)
+      (content
+        (braced_operator_run))
+      (highlighted_end)))
+  (paragraph
+    (delete
+      (delete_begin)
+      (content
+        (braced_operator_run))
+      (delete_end)))
+  (paragraph
+    (delete
+      (delete_begin)
+      (content)
+      (delete_end))))
