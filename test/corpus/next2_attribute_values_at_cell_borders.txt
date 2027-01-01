@@ -1,0 +1,196 @@
+================================================================================
+C2-B-169: a pipe in a quoted value behind an underscore key ends the cell
+================================================================================
+| {_k="|"} |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell))))
+
+================================================================================
+C2-B-169: a pipe in a quoted value ends the cell
+================================================================================
+| {k="a|b"} c | d |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell)
+      (table_cell))))
+
+================================================================================
+C2-B-169: a pipe in a quoted value ends the cell around an extension
+================================================================================
+| :x[{_k="|"} y] |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell))))
+
+================================================================================
+C2-B-169: a pipe in a quoted value ends the cell around a strong span
+================================================================================
+| *a {k="|"} b* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell))))
+
+================================================================================
+C2-B-169: a pipe in a quoted value ends the cell around a slash and star
+================================================================================
+| /*a {k="|"} b*/ |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell))))
+
+================================================================================
+C2-B-169: a slash and star pair stays in its cell
+================================================================================
+| /*a | b*/ |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell))))
+
+================================================================================
+C2-B-169: an escaped pipe in a quoted value is content
+================================================================================
+| {_j="\|"} {*a {k="\|*}"} b*} |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+================================================================================
+C2-B-166: a pipe in a row attribute's value is no separator
+================================================================================
+| a | b |{_k="|"}{k="|"}
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell)
+      (table_row_attributes
+        (args
+          (key_value
+            (key)
+            (value)))
+        (args
+          (key_value
+            (key)
+            (value)))))))
+
+================================================================================
+C2-B-169: a long cell goes on behind an escaped pipe in an attribute value
+================================================================================
+| *a b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b c{a="\|"} *x* |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+=============================================================================
+C2-B-169: a pipe between matched backticks in an attribute value ends no cell
+=============================================================================
+| [a]{title="`a|b`"} | c |
+
+| a{k="`|`"} | c |
+
+| a | b{k="`|`"} |
+
+| ``|`` a{k="x``|``"}`b | c |
+---
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (key_value
+                (key)
+                (value))))))
+      (table_cell)))
+  (table
+    (table_row
+      (table_cell)
+      (table_cell)))
+  (table
+    (table_row
+      (table_cell)
+      (table_cell)))
+  (table
+    (table_row
+      (table_cell
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end)))
+      (table_cell))))
+
+========================================
+C2-B-169: the same in a continuation row
+========================================
+| a | c |
++ x | [a]{t="`a|b`"} |
+---
+
+(document
+  (table
+    (table_row
+      (table_cell)
+      (table_cell))
+    (table_continuation_row
+      (table_cell)
+      (table_cell
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (key_value
+                (key)
+                (value)))))))))

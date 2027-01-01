@@ -1,0 +1,42 @@
+================================================================================
+C2-I-035: a run of brackets pairs around attributes and destinations
+================================================================================
+{*[[a]b{k="]"}*}
+
+{*[[a](])*}
+
+{=x ![[r]!{_k="]"} y=}
+
+[[a]{.c}]{.d}
+---
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (inline_link
+          (link_text)
+          (inline_link_destination)))
+      (strong_end)))
+  (paragraph
+    (highlighted
+      (highlighted_begin)
+      (content)
+      (highlighted_end)))
+  (paragraph
+    (span
+      (content
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (class)))))
+      (inline_attribute
+        (args
+          (class))))))

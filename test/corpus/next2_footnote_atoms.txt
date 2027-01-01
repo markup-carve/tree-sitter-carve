@@ -1,0 +1,55 @@
+======================================================================================
+C2-I-087, C2-I-095: an extension payload that starts with a caret is no footnote label
+======================================================================================
+*a :x[^[b] c*]
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_note
+          (content))))))
+
+================================================================================
+C2-I-077: a comment in a footnote label takes its closer and the marks behind it
+================================================================================
+*a [^b %% ]*
+---
+
+(document
+  (paragraph
+    (trailing_comment)))
+
+==================================================================
+C2-I-067: a parenthesis in the destination behind a label balances
+==================================================================
+[^{](](u)
+
+[^{]([a](u)
+
+*a [^{b* ](c(u) d
+
+[^{](u)
+
+[^{](a(b)c)
+---
+
+(document
+  (paragraph)
+  (paragraph
+    (inline_link
+      (link_text)
+      (inline_link_destination)))
+  (paragraph)
+  (paragraph
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end)))
+  (paragraph
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end))))

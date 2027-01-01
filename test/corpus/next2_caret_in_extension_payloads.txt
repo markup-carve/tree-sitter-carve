@@ -1,0 +1,99 @@
+================================================================================
+C2-I-094: a caret at the start of an extension payload opens no footnote label
+================================================================================
+:x[:k[^[{]}]
+
+[:k[^[b]]{.c}
+
+:x[:k[^a] b]
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_note
+          (content)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_note
+          (content))))
+    (inline_attribute
+      (args
+        (class))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (extension_inline
+          (extension_marker_begin)
+          (content))))))
+
+===========================================================================
+C2-I-074, C2-I-095: an image in an extension payload may start with a caret
+===========================================================================
+:x[![^](u)]
+
+:x[![^x[y]z](u)]
+
+:x[![^ ]b]
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_image
+          (image_description)
+          (inline_link_destination)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_image
+          (image_description)
+          (inline_link_destination)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
+
+====================================================================================================
+C2-I-087, C2-I-094: a label with a bracket before an open parenthesis moves no closer of the payload
+====================================================================================================
+:x[[^a[b](foo]
+
+:x[*a [^a[b](foo* c]
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content)))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
+
+=============================================================
+C2-I-089, C2-I-095: a note in a payload may hold a lone caret
+=============================================================
+:x[^[^]]
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_note
+          (content))))))

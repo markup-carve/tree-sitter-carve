@@ -1,0 +1,130 @@
+=========================================================================
+C2-I-035: a bracket in an attribute value closes no extension and no note
+=========================================================================
+:x[{k="]"} x
+
+:x[{k="]"}<a@b.c> x
+
+:x[{k="]"}] x
+
+^[{k="]"}
+---
+
+(document
+  (paragraph)
+  (paragraph
+    (autolink))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content)))
+  (paragraph))
+
+======================================================================
+C2-I-094: an extension closes at the bracket its own opener pairs with
+======================================================================
+:x[^[`]`] b
+
+:x[`]`] x
+
+:x[a :k[b] c
+
+| :x[a` b] |
+| :x[a` | b] |
+---
+
+(document
+  (paragraph
+    (inline_note
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content)))
+  (table
+    (table_row
+      (table_cell
+        (extension_inline
+          (extension_marker_begin)
+          (content))))
+    (table_row
+      (table_cell)
+      (table_cell))))
+
+=====================================================================================
+C2-I-035, C2-I-094: a bracket in an atom hides the closer from no mark in the payload
+=====================================================================================
+:x[*a [b]{k="["}] c*
+
+:x[*a [b]`[`] c*
+
+:x[*a [b]{%[%}] c*
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (key_value
+                (key)
+                (value))))))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (braced_comment
+          (content))))))
+
+=========================================================================================
+C2-I-094, C2-I-119: a braced closer behind an unclosed code run is content of the payload
+=========================================================================================
+{*a :x[`*}]
+
+{*a :x[`*}] b*}
+
+{*a :x[`*} b
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (extension_inline
+          (extension_marker_begin)
+          (content)))
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))

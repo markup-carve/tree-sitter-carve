@@ -1,0 +1,65 @@
+================================================================================
+C2-I-060: a brace that opens no deletion or insertion leaves the dash and the sign behind it whole
+================================================================================
+x {--} y {--} z {---}
+
+x {+-} y {+-} z
+
+x {->} y {-= z {--> z
+
+[x {--} y]{.c} *{+-}*
+
+| {--} | {+-} {--} |
+
+---
+
+(document
+  (paragraph
+    (en_dash)
+    (en_dash)
+    (delete
+      (delete_begin)
+      (content)
+      (delete_end)))
+  (paragraph
+    (typographic_sign)
+    (typographic_sign))
+  (paragraph
+    (operator_run)
+    (operator_run)
+    (operator_run))
+  (paragraph
+    (span
+      (content
+        (en_dash))
+      (inline_attribute
+        (args
+          (class))))
+    (strong
+      (strong_begin)
+      (content
+        (typographic_sign))
+      (strong_end)))
+  (table
+    (table_row
+      (table_cell
+        (en_dash))
+      (table_cell
+        (typographic_sign)
+        (en_dash)))))
+
+================================================================================
+C2-I-057: a lone mark between braces closes nothing around it
+================================================================================
+a {-} b {+} c
+
+{+a {-} b+}
+---
+
+(document
+  (paragraph)
+  (paragraph
+    (insert
+      (insert_begin)
+      (content)
+      (insert_end))))

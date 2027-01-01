@@ -1,0 +1,85 @@
+================================================================================
+C2-I-087: an opener in a footnote label takes no closer of the insertion around it
+================================================================================
+{+a [^x{+b] c+}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end)))
+      (insert_end))))
+
+================================================================================
+C2-I-087: an opener in a footnote label takes no closer of the deletion around it
+================================================================================
+{-a [^x{-b] c-}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (delete
+      (delete_begin)
+      (content
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end)))
+      (delete_end))))
+
+================================================================================
+C2-I-087: an opener in a footnote label takes no closer of the strong span around it
+================================================================================
+{*a [^x{*b] c*}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end)))
+      (strong_end))))
+
+================================================================================
+C2-I-089: an opener in a bracket that is no label opens an insertion
+================================================================================
+{+a [^x{+b c+}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (insert
+      (insert_begin)
+      (content)
+      (insert_end))))
+
+==================================================================================
+C2-I-089: a caret pair of a note that is text is no label in a braced closer probe
+==================================================================================
+^[{*[^a[b]*}]
+---
+
+(document
+  (paragraph))
+
+==================================================================
+C2-I-089: the same in a braced underline, with a second caret pair
+==================================================================
+^[{_a [^a[b] c_} [^d]]
+---
+
+(document
+  (paragraph))

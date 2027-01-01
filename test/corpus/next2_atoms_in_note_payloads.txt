@@ -1,0 +1,57 @@
+================================================================================
+C2-I-089: a bracket in a comment of an extension closes no note around it
+================================================================================
+^[:x[{%]%}]
+
+^[:x[{#]#}]
+
+^[:x[{%]%}]] b
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (braced_comment
+          (content)))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (editorial_comment
+          (content)))))
+  (paragraph
+    (inline_note
+      (content
+        (extension_inline
+          (extension_marker_begin)
+          (content
+            (braced_comment
+              (content))))))))
+
+================================================================================
+C2-I-089: a bracket in a destination of an extension closes no note around it
+================================================================================
+^[:x[[a](])]] b
+
+^[:x[[a](])]
+---
+
+(document
+  (paragraph
+    (inline_note
+      (content
+        (extension_inline
+          (extension_marker_begin)
+          (content
+            (inline_link
+              (link_text)
+              (inline_link_destination)))))))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_link
+          (link_text)
+          (inline_link_destination))))))

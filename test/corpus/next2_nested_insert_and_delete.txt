@@ -1,0 +1,64 @@
+================================================================================
+C2-I-058: an insertion or a deletion nests in its own kind
+================================================================================
+{+b {+c+} d+}
+
+{+b {+c+}
+
+{-b {-c-}
+
+{-b {---}
+---
+
+(document
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (insert
+          (insert_begin)
+          (content)
+          (insert_end)))
+      (insert_end)))
+  (paragraph
+    (insert
+      (insert_begin)
+      (content)
+      (insert_end)))
+  (paragraph
+    (delete
+      (delete_begin)
+      (content)
+      (delete_end)))
+  (paragraph
+    (delete
+      (delete_begin)
+      (content)
+      (delete_end))))
+
+================================================================================
+C2-I-061: an opener glued to its own closer closes no deletion around it
+================================================================================
+{-b {--} c-}
+
+{+b {++} c+}
+
+{-b {--}
+
+{+b {++}
+---
+
+(document
+  (paragraph
+    (delete
+      (delete_begin)
+      (content)
+      (delete_end)))
+  (paragraph
+    (insert
+      (insert_begin)
+      (content)
+      (insert_end)))
+  (paragraph
+    (en_dash))
+  (paragraph))

@@ -1,0 +1,46 @@
+================================================================================
+C2-I-069: an extension in an extension takes no link tail
+================================================================================
+:x[:y[a](b]c)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (extension_inline
+          (extension_marker_begin)
+          (content))))))
+
+================================================================================
+C2-I-069: an extension in a note takes no link tail
+================================================================================
+^[:y[a](b]c)
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (inline_note
+      (content
+        (extension_inline
+          (extension_marker_begin)
+          (content))))))
+
+================================================================================
+C2-I-069: a link in an extension keeps its tail
+================================================================================
+:x[[a](b]c)]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_link
+          (link_text)
+          (inline_link_destination))))))

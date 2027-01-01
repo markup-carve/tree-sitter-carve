@@ -1,0 +1,75 @@
+================================================================================
+C2-I-059: a bracket construct or a bare pair in an insertion removes the opener of a sign in it
+================================================================================
+
+{+*5 {+-} 1*+}
+
+{+[5 {+-} 1](u)+}
+
+{+[5 {+-} 1]{.c}+}
+
+{+^[5 {+-} 1]+}
+
+{+:x[5 {+-} 1]+}
+
+{-/a {-b/-}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (strong
+          (strong_begin)
+          (content
+            (typographic_sign))
+          (strong_end)))
+      (insert_end)))
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (inline_link
+          (link_text
+            (typographic_sign))
+          (inline_link_destination)))
+      (insert_end)))
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (span
+          (content
+            (typographic_sign))
+          (inline_attribute
+            (args
+              (class)))))
+      (insert_end)))
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (inline_note
+          (content
+            (typographic_sign))))
+      (insert_end)))
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (extension_inline
+          (extension_marker_begin)
+          (content
+            (typographic_sign))))
+      (insert_end)))
+  (paragraph
+    (delete
+      (delete_begin)
+      (content
+        (emphasis
+          (emphasis_begin)
+          (content)
+          (emphasis_end)))
+      (delete_end))))

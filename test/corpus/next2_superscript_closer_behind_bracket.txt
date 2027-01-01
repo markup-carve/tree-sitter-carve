@@ -1,0 +1,59 @@
+================================================================================
+C2-I-057: a superscript closes behind an open bracket
+================================================================================
+{^a [^}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (superscript
+      (superscript_begin)
+      (content)
+      (superscript_end))))
+
+================================================================================
+C2-I-057: a superscript closes behind an open bracket at its start
+================================================================================
+{^[^} b
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (superscript
+      (superscript_begin)
+      (content)
+      (superscript_end))))
+
+================================================================================
+C2-I-057: a superscript with a braced opener in it closes behind an open bracket
+================================================================================
+{^{* [^}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (superscript
+      (superscript_begin)
+      (content)
+      (superscript_end))))
+
+================================================================================
+C2-I-087: a footnote label takes the caret and the brace behind it
+================================================================================
+{^a [^}b] c^}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (superscript
+      (superscript_begin)
+      (content
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end)))
+      (superscript_end))))

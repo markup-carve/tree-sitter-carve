@@ -24,7 +24,7 @@ Unclosed image destinations fill a long extension
       (content))))
 
 ================================================================================
-A mark closes behind an inline note that is text in a long cell
+C2-I-060: braced openers without a closer in the note of a long cell
 ================================================================================
 | a | *x ^[1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](1{*![a](xy] |
 
@@ -36,47 +36,7 @@ A mark closes behind an inline note that is text in a long cell
       (table_cell)
       (table_cell
         (inline_note
-          (content
-            (strong
-              (strong_begin)
-              (content)
-              (strong_end))))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))
-        (strong
-          (strong_begin)
-          (content)
-          (strong_end))))))
+          (content))))))
 
 ================================================================================
 A mark closes behind code in a long cell
@@ -89,120 +49,21 @@ A mark closes behind code in a long cell
   (table
     (table_row
       (table_cell
-        (extension_inline
-          (extension_marker_begin)
+        (strong
+          (strong_begin)
           (content
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (math
-              (math_marker)
-              (math_marker_begin)
-              (content)
-              (math_marker_end))
-            (strong
-              (strong_begin)
-              (content
-                (math
-                  (math_marker)
-                  (math_marker_begin)
-                  (content)
-                  (math_marker_end)))
-              (strong_end))))
-        (footnote_reference
-          (footnote_marker_begin)
-          (reference_label)
-          (footnote_marker_end))
-        (extension_inline
-          (extension_marker_begin)
-          (content))))))
+            (footnote_reference
+              (footnote_marker_begin)
+              (reference_label)
+              (footnote_marker_end))
+            (footnote_reference
+              (footnote_marker_begin)
+              (reference_label)
+              (footnote_marker_end))
+            (extension_inline
+              (extension_marker_begin)
+              (content)))
+          (strong_end))))))
 
 ================================================================================
 A strong span closes behind a comment mark in a long cell
@@ -253,7 +114,7 @@ A span in an extension takes the closer of a note open around it
               (strong_end))))))))
 
 ================================================================================
-A long cell goes on behind a pipe in an inline note
+C2-B-223: a long cell ends at a pipe behind a note opener
 ================================================================================
 | *a aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ^[a|b] *x* |
 
@@ -262,16 +123,15 @@ A long cell goes on behind a pipe in an inline note
 (document
   (table
     (table_row
+      (table_cell)
       (table_cell
-        (inline_note
-          (content))
         (strong
           (strong_begin)
           (content)
           (strong_end))))))
 
 ================================================================================
-A long cell goes on behind a pipe in an attribute value
+C2-B-169: a long cell ends at a pipe in an attribute value
 ================================================================================
 | *a b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b c{a="|"} *x* |
 
@@ -280,6 +140,7 @@ A long cell goes on behind a pipe in an attribute value
 (document
   (table
     (table_row
+      (table_cell)
       (table_cell
         (strong
           (strong_begin)
@@ -326,7 +187,7 @@ A label holds the pipe behind a long cell
           (strong_end))))))
 
 ================================================================================
-A note open before a long cell holds a pipe
+C2-B-223: a note opener before a long cell holds no pipe
 ================================================================================
 | ^[AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA *a|b] *x* |
 
@@ -335,9 +196,8 @@ A note open before a long cell holds a pipe
 (document
   (table
     (table_row
+      (table_cell)
       (table_cell
-        (inline_note
-          (content))
         (strong
           (strong_begin)
           (content)
@@ -356,13 +216,13 @@ A link behind a mark that opened nothing in a cell
       (table_cell
         (extension_inline
           (extension_marker_begin)
-          (content))
-        (inline_link
-          (link_text
-            (extension_inline
-              (extension_marker_begin)
-              (content)))
-          (inline_link_destination)))
+          (content
+            (inline_link
+              (link_text
+                (extension_inline
+                  (extension_marker_begin)
+                  (content)))
+              (inline_link_destination)))))
       (table_cell))))
 
 ================================================================================

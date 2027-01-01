@@ -96,7 +96,11 @@ Equal text behind every bracket of an extension
         (emphasis
           (emphasis_begin)
           (content)
-          (emphasis_end))))))
+          (emphasis_end))
+        (verbatim
+          (verbatim_marker_begin)
+          (content)
+          (verbatim_marker_end))))))
 
 ================================================================================
 A hard break right before the closing bracket

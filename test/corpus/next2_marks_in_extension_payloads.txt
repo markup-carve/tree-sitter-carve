@@ -1,0 +1,59 @@
+==================================================================
+C2-I-095: a mark in an extension's payload closes nothing around it
+==================================================================
+*a :x[b*]
+
+*a \::x[b*]
+
+*a\:x[b*]
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content)))
+  (paragraph
+    (backslash_escape)
+    (extension_inline
+      (extension_marker_begin)
+      (content)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (backslash_escape))
+      (strong_end))))
+
+====================================================================
+C2-I-094: no mark is hidden behind a name that no extension can have
+====================================================================
+*a :1[b*]
+
+*a :x_[b*]
+
+*a :_[b*]
+
+*a :_x[b*]
+---
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))))
