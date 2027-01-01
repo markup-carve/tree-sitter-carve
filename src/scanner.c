@@ -383,10 +383,14 @@ typedef enum {
   TYPOGRAPHIC_SIGN,
   TABLE_ROW_ATTRIBUTE_BEGIN,
   MARK_BEFORE_SPAN,
+  CARET_SPAN_BEGIN,
 } TokenType;
 
+// In `caret_ordinary`: the next bracket is a span that starts with a caret.
+#define CARET_SPAN_NEXT 0x80
+
 // The size of `valid_symbols`, for the copies that edit one entry.
-#define EXTERNAL_TOKEN_COUNT (MARK_BEFORE_SPAN + 1)
+#define EXTERNAL_TOKEN_COUNT (CARET_SPAN_BEGIN + 1)
 
 // The different blocks in Carve that we track,
 // in order to match or close them properly.
@@ -934,7 +938,8 @@ typedef struct {
   // kind may stand inside one and read differently. Transient.
   bool probe_opaque_holds_bare;
   // The caret pairs a failed note's tie-break made ordinary brackets
-  // (C2-I-089), still ahead in this content. Serialized in the trailer.
+  // (C2-I-089), still ahead in this content, and `CARET_SPAN_NEXT`. Serialized
+  // in the trailer.
   uint8_t caret_ordinary;
   // Openers that never form read with no entry open (C2-I-118).
   uint8_t root_phantoms;
@@ -20243,7 +20248,7 @@ static bool parse_inline_note_tie_break(Scanner *s, TSLexer *lexer, const bool *
   s->col_base = base;
   array_delete(&probe.characters);
   if (!closed || !s->probe_carets) return false;
-  s->caret_ordinary = s->probe_carets > UINT8_MAX ? UINT8_MAX : (uint8_t)s->probe_carets;
+  s->caret_ordinary = s->probe_carets < CARET_SPAN_NEXT ? (uint8_t)s->probe_carets : CARET_SPAN_NEXT - 1;
   lexer->result_symbol = LITERAL_RUN;
   return true;
 }
@@ -21088,7 +21093,7 @@ static bool keeps_inline_notes(TokenType token) {
   case EMPHASIS_QUALIFIED_MARK_BEGIN: case WORD_END:
   case HIGHLIGHTED_QUALIFIED_MARK_BEGIN: case LITERAL_STAR: case LITERAL_SLASH:
   case LITERAL_SLASH_BOUNDARY: case AFTER_BARE_CLOSER: case MARK_BEFORE_SPAN: case IMAGE_SPAN_MARK_BEGIN:
-  case CARET_BRACKET_MARK_BEGIN: case FOOTNOTE_LABEL_MARK_BEGIN: case LINK_TEXT_MARK_BEGIN:
+  case CARET_BRACKET_MARK_BEGIN: case CARET_SPAN_BEGIN: case FOOTNOTE_LABEL_MARK_BEGIN: case LINK_TEXT_MARK_BEGIN:
   case IMAGE_TEXT_MARK_BEGIN: case IMAGE_TEXT: case TRAILING_COMMENT: case LINK_LABEL_START:
   // A code span holds no delimiter, so it changes no closer probe's answer.
   case VERBATIM_BEGIN: case VERBATIM_CONTENT: case VERBATIM_END:
@@ -21295,6 +21300,17 @@ static bool probe_span_behind_mark(Scanner *s, BracketProbe *probe) {
   s->state = state;
   s->blank_collapsed = collapsed;
   s->bracket_label_follows = label;
+  const BracketProbeCharacter *caret = &probe->characters.contents[text];
+  if (!image && caret->character == '^') {
+    // The probes around it read `[^` to the next `]`: with no label, or with
+    // another bracket in it, the caret pair stays text.
+    bool filled = false;
+    while ((++caret)->character != ']' && caret->character != '[') {
+      if (caret->character == '\\') ++caret;
+      filled = filled || (caret->character != ' ' && caret->character != '\t');
+    }
+    if (filled && caret->character == ']') s->caret_ordinary |= CARET_SPAN_NEXT;
+  }
   return !image;
 }
 
@@ -22387,6 +22403,16 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
     s->parse_generation = generation;
     lexer->result_symbol = AFTER_BARE_CLOSER;
     return true;
+  }
+  if (s->caret_ordinary & CARET_SPAN_NEXT) {
+    s->caret_ordinary &= CARET_SPAN_NEXT - 1;
+    if (valid_symbols[CARET_SPAN_BEGIN] && !valid_symbols[ERROR] && lexer->lookahead == '[') {
+      advance(s, lexer);
+      mark_end(s, lexer);
+      push_inline_flagged(s, SQUARE_BRACKET_SPAN, 0, INLINE_BRACED);
+      lexer->result_symbol = CARET_SPAN_BEGIN;
+      return true;
+    }
   }
   // Decide the combined opener before its star, retaining a slash fallback.
   if ((valid_symbols[BOLD_ITALIC_OPEN_CHECK] || valid_symbols[BOLD_ITALIC_LITERAL_OPEN_CHECK] || valid_symbols[BOLD_ITALIC_SCOPED_OPEN_CHECK]) &&

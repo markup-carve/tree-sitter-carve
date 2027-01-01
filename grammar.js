@@ -3242,7 +3242,10 @@ module.exports = grammar({
     _span_begin: ($) =>
       prec.dynamic(
         ELEMENT_PRECEDENCE,
-        seq($._bracketed_text_begin, $._attributed_span_mark_begin),
+        choice(
+          seq($._bracketed_text_begin, $._attributed_span_mark_begin),
+          alias($._caret_span_begin, "["),
+        ),
       ),
     span: ($) =>
       choice(
@@ -4057,5 +4060,8 @@ module.exports = grammar({
     $._table_row_attribute_begin,
     // Zero width, before the `!` of an `![` that forms a span and no image.
     $._mark_before_span,
+    // The `[` behind that `!` where a caret follows, which the lexer would
+    // otherwise take with it as a footnote's `[^`.
+    $._caret_span_begin,
   ],
 });

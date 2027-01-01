@@ -1,0 +1,87 @@
+================================================================================
+C2-I-074: a caret at the start of a span behind a mark is text
+================================================================================
+![^foo]{.x}
+
+[^foo]: d
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class)))))
+  (footnote
+    (footnote_marker_begin)
+    (reference_label)
+    (footnote_marker_end)
+    (footnote_content
+      (paragraph))))
+
+================================================================================
+C2-I-074: a caret at the start of a span behind a mark in a highlight is text
+================================================================================
+{=![^foo]{.x}=}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (highlighted
+      (highlighted_begin)
+      (content
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (class)))))
+      (highlighted_end))))
+
+================================================================================
+C2-I-074: a caret at the start of a span behind a mark in a cell is text
+================================================================================
+| ![^a b]{#i} |
+
+--------------------------------------------------------------------------------
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (identifier))))))))
+
+================================================================================
+C2-I-087: a footnote reference behind such a span keeps its label
+================================================================================
+![^foo]{.x}[^foo]
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class))))
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end))))
+
+================================================================================
+C2-I-074: a caret pair behind a mark with no attributes stays text
+================================================================================
+![^foo] y
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph))

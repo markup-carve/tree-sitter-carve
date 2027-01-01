@@ -12522,15 +12522,29 @@
       "type": "PREC_DYNAMIC",
       "value": 100,
       "content": {
-        "type": "SEQ",
+        "type": "CHOICE",
         "members": [
           {
-            "type": "SYMBOL",
-            "name": "_bracketed_text_begin"
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "_bracketed_text_begin"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "_attributed_span_mark_begin"
+              }
+            ]
           },
           {
-            "type": "SYMBOL",
-            "name": "_attributed_span_mark_begin"
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_caret_span_begin"
+            },
+            "named": false,
+            "value": "["
           }
         ]
       }
@@ -15745,6 +15759,10 @@
     {
       "type": "SYMBOL",
       "name": "_mark_before_span"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_caret_span_begin"
     }
   ],
   "inline": [
