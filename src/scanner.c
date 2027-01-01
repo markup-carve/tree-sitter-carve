@@ -17695,6 +17695,19 @@ static bool probe_bare_closer_scan(Scanner *s, BracketProbe *probe, char bare,
       // A mark in an inline note closes nothing outside it (C2-I-089).
       bool inline_note = probe_marks_opener(probe, restart - 1, '^') && !s->caret_ordinary && !find_inline(s, INLINE_NOTE);
       bool note = inline_note || lexer->lookahead == '^';
+      // A footnote label is one atom up to the next `]`, a `[` in it included (C2-I-087).
+      if (!inline_note && note && !s->caret_ordinary && !find_inline(s, INLINE_NOTE)) {
+        advance(s, lexer);
+        if (footnote_label_ahead(s, lexer)) {
+          s->probe_skipped_opaque = true;
+          skipped_opaque_run(s, probe, restart, bare);
+          previous = 'x';
+          ++characters;
+          continue;
+        }
+        bracket_probe_rewind(probe, restart);
+        s->col_base = base;
+      }
       if (scan_qualified_bracket_close(s, probe, NULL)) {
         // A blank note is text, and its brackets are a link's.
         uint32_t text = restart;
