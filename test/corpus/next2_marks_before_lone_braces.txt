@@ -1,0 +1,53 @@
+================================================================================
+C2-I-057: a star before a lone brace opens a pair in an insertion
+================================================================================
+{+*}{+c/*+}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end)))
+      (insert_end))))
+
+================================================================================
+C2-I-057: a slash before a lone brace closes a pair around an insertion
+================================================================================
+{+/a {+b/} c+}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (insert
+      (insert_begin)
+      (content
+        (emphasis
+          (emphasis_begin)
+          (content)
+          (emphasis_end)))
+      (insert_end))))
+
+================================================================================
+C2-I-057: a star before a lone brace opens a pair in a deletion
+================================================================================
+{-*}c {-a/*-}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (delete
+      (delete_begin)
+      (content
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end)))
+      (delete_end))))

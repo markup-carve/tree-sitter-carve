@@ -15802,7 +15802,7 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
       bool pair = c == '*' && lexer->lookahead == '/';
       if (pair) advance(s, lexer);
       int32_t next = lexer->lookahead;
-      bool closes = (pair || (s->combined_probe && !depth && next != c)) && next != '}' && !carve_is_word(next) && !carve_is_grapheme_extender(next);
+      bool closes = (pair || (s->combined_probe && !depth && next != c)) && (next != '}' || (!pair && !open_braced_of_marker(s, c))) && !carve_is_word(next) && !carve_is_grapheme_extender(next);
       bracket_probe_rewind(probe, mark);
       s->col_base = base;
       if (closes) return false;
@@ -15835,8 +15835,9 @@ static bool scan_braced_closer(Scanner *s, TSLexer *lexer, char marker, BracketP
     if (c == marker || opener || bare) {
       advance(s, lexer);
       int32_t next = lexer->lookahead;
-      if (next == '}' && c != marker && !opener) continue;
-      if (bare && next != '}') {
+      if (next == '}' && c != marker && !opener && (!bare || combined)) continue;
+      // With no `{*` or `{/` open the `}` behind the mark is text (C2-I-057).
+      if (bare && (next != '}' || (c != marker && !opener))) {
         // A bare pair that closes first removes the braced openers in it too (C2-I-059).
         unsigned k = c == '/';
         // Between two words the mark voids the pair (C2-I-053).
