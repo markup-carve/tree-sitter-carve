@@ -19155,8 +19155,16 @@ static bool footnote_label_bracket_ahead(Scanner *s, TSLexer *lexer) {
 // then has no reading as a reference, so the label stays text there.
 static bool footnote_tail_unfinished(Scanner *s, TSLexer *lexer) {
   if (lexer->lookahead != '(') return false;
-  for (unsigned n = 0; n < 256 && lexer->lookahead != ')'; ++n) {
+  // Parentheses in a destination balance (C2-I-067).
+  unsigned open = 0;
+  for (unsigned n = 0; n < 256; ++n) {
     if (at_line_end(lexer) || lexer->eof(lexer)) return true;
+    if (lexer->lookahead == '(') ++open;
+    if (lexer->lookahead == ')' && --open == 0) return false;
+    if (lexer->lookahead == '\\') {
+      advance(s, lexer);
+      if (at_line_end(lexer) || lexer->eof(lexer)) return true;
+    }
     bool space = lexer->lookahead == ' ' || lexer->lookahead == '\t';
     advance(s, lexer);
     if (space) return lexer->lookahead != '"' && lexer->lookahead != '\'';

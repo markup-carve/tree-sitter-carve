@@ -21,3 +21,35 @@ C2-I-077: a comment in a footnote label takes its closer and the marks behind it
 (document
   (paragraph
     (trailing_comment)))
+
+==================================================================
+C2-I-067: a parenthesis in the destination behind a label balances
+==================================================================
+[^{](](u)
+
+[^{]([a](u)
+
+*a [^{b* ](c(u) d
+
+[^{](u)
+
+[^{](a(b)c)
+---
+
+(document
+  (paragraph)
+  (paragraph
+    (inline_link
+      (link_text)
+      (inline_link_destination)))
+  (paragraph)
+  (paragraph
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end)))
+  (paragraph
+    (footnote_reference
+      (footnote_marker_begin)
+      (reference_label)
+      (footnote_marker_end))))
