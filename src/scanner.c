@@ -22639,6 +22639,8 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
           char marker = (char)lexer->lookahead;
           advance(s, lexer);
           bool raw_closer = s->combined_raw_closer, raw_strong_closer = s->combined_raw_strong_closer;
+          // A star before a space opens nothing, so no pair of it closes in the span.
+          if (!opener_has_content) s->combined_raw_strong_closer = true;
           if (braced_closer_ahead(s, lexer, marker)) {
             advance(s, lexer);
             previous = 'x';
