@@ -103,6 +103,7 @@ function inlineElement($, options) {
         // Empty; the scanner returns it to keep a note's state change when
         // the token right behind a closer is the internal lexer's.
         $._after_bare_closer,
+        seq($._mark_before_span, "!"),
         $._smart_punctuation,
         $.typographic_sign,
         ...(options.braced ? [$.braced_operator_run] : [$.operator_run]),
@@ -4054,5 +4055,7 @@ module.exports = grammar({
     $.typographic_sign,
     // The `{` of the attribute run behind a row's closing pipe.
     $._table_row_attribute_begin,
+    // Zero width, before the `!` of an `![` that forms a span and no image.
+    $._mark_before_span,
   ],
 });

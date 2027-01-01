@@ -4031,6 +4031,19 @@
                 "name": "_after_bare_closer"
               },
               {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_mark_before_span"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "!"
+                  }
+                ]
+              },
+              {
                 "type": "SYMBOL",
                 "name": "_smart_punctuation"
               },
@@ -5747,6 +5760,19 @@
               {
                 "type": "SYMBOL",
                 "name": "_after_bare_closer"
+              },
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_mark_before_span"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "!"
+                  }
+                ]
               },
               {
                 "type": "SYMBOL",
@@ -9247,6 +9273,19 @@
                 "name": "_after_bare_closer"
               },
               {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_mark_before_span"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "!"
+                  }
+                ]
+              },
+              {
                 "type": "SYMBOL",
                 "name": "_smart_punctuation"
               },
@@ -9688,6 +9727,19 @@
                 "name": "_after_bare_closer"
               },
               {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_mark_before_span"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "!"
+                  }
+                ]
+              },
+              {
                 "type": "SYMBOL",
                 "name": "_smart_punctuation"
               },
@@ -10127,6 +10179,19 @@
               {
                 "type": "SYMBOL",
                 "name": "_after_bare_closer"
+              },
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_mark_before_span"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "!"
+                  }
+                ]
               },
               {
                 "type": "SYMBOL",
@@ -15676,6 +15741,10 @@
     {
       "type": "SYMBOL",
       "name": "_table_row_attribute_begin"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_mark_before_span"
     }
   ],
   "inline": [

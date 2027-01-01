@@ -1,0 +1,173 @@
+==================================================================================
+C2-I-074: an image bracket with attributes and no destination is a mark and a span
+==================================================================================
+![a]{.c}
+
+x ![*a*]{.c}{#i} b
+
+![a]{.c}(u)
+
+\![a]{.c}
+
+![![a]{.c}]{.d}
+---
+
+(document
+  (paragraph
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class)))))
+  (paragraph
+    (span
+      (content
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end)))
+      (inline_attribute
+        (args
+          (class))
+        (args
+          (identifier)))))
+  (paragraph
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class)))))
+  (paragraph
+    (backslash_escape)
+    (span
+      (content)
+      (inline_attribute
+        (args
+          (class)))))
+  (paragraph
+    (span
+      (content
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (class)))))
+      (inline_attribute
+        (args
+          (class))))))
+
+======================================================================
+C2-I-074: the same inside other brackets, a note, a heading and a cell
+======================================================================
+= ![a]{.c}
+
+:x[![a]{.c}
+
+:x[![a]{.c}]
+
+^[![a]{.c} b]
+
+[![a]{.c}](u)
+
+*![a]{.c}*
+
+*a![b*]{.c}
+
+| ![a]{.c} | b |
+---
+
+(document
+  (section
+    (heading
+      (marker)
+      (content
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (class))))))
+    (section_content
+      (paragraph
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (class)))))
+      (paragraph
+        (extension_inline
+          (extension_marker_begin)
+          (content
+            (span
+              (content)
+              (inline_attribute
+                (args
+                  (class)))))))
+      (paragraph
+        (inline_note
+          (content
+            (span
+              (content)
+              (inline_attribute
+                (args
+                  (class)))))))
+      (paragraph
+        (inline_link
+          (link_text
+            (span
+              (content)
+              (inline_attribute
+                (args
+                  (class)))))
+          (inline_link_destination)))
+      (paragraph
+        (strong
+          (strong_begin)
+          (content
+            (span
+              (content)
+              (inline_attribute
+                (args
+                  (class)))))
+          (strong_end)))
+      (paragraph
+        (span
+          (content)
+          (inline_attribute
+            (args
+              (class)))))
+      (table
+        (table_row
+          (table_cell
+            (span
+              (content)
+              (inline_attribute
+                (args
+                  (class)))))
+          (table_cell))))))
+
+=====================================================================
+C2-I-074: an image with a destination or a label keeps its attributes
+=====================================================================
+![a](u){.c}
+
+![a][b]{.c}
+
+![a](u v){.c}
+---
+
+(document
+  (paragraph
+    (inline_image
+      (image_description)
+      (inline_link_destination))
+    (inline_attribute
+      (args
+        (class))))
+  (paragraph
+    (full_reference_image
+      (image_description)
+      (link_label))
+    (inline_attribute
+      (args
+        (class))))
+  (paragraph))
