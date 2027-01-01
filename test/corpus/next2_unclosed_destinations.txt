@@ -163,3 +163,33 @@ Two open destinations before a line that holds a third
 
 (document
   (paragraph))
+
+=================================================================================
+C2-I-051: a mark in parentheses that are no destination closes the span around it
+=================================================================================
+:x[k]![*/[](*/a /
+
+*/[a](* a/
+
+{*/[](*}/a /
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))
