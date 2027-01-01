@@ -382,10 +382,11 @@ typedef enum {
   INLINE_ATTRIBUTE_BEGIN,
   TYPOGRAPHIC_SIGN,
   TABLE_ROW_ATTRIBUTE_BEGIN,
+  MARK_BEFORE_SPAN,
 } TokenType;
 
 // The size of `valid_symbols`, for the copies that edit one entry.
-#define EXTERNAL_TOKEN_COUNT (TABLE_ROW_ATTRIBUTE_BEGIN + 1)
+#define EXTERNAL_TOKEN_COUNT (MARK_BEFORE_SPAN + 1)
 
 // The different blocks in Carve that we track,
 // in order to match or close them properly.
@@ -20920,7 +20921,7 @@ static bool keeps_inline_notes(TokenType token) {
   case STRONG_QUALIFIED_MARK_BEGIN: case BOLD_ITALIC_LITERAL_STAR:
   case EMPHASIS_QUALIFIED_MARK_BEGIN: case WORD_END:
   case HIGHLIGHTED_QUALIFIED_MARK_BEGIN: case LITERAL_STAR: case LITERAL_SLASH:
-  case LITERAL_SLASH_BOUNDARY: case AFTER_BARE_CLOSER: case IMAGE_SPAN_MARK_BEGIN:
+  case LITERAL_SLASH_BOUNDARY: case AFTER_BARE_CLOSER: case MARK_BEFORE_SPAN: case IMAGE_SPAN_MARK_BEGIN:
   case CARET_BRACKET_MARK_BEGIN: case FOOTNOTE_LABEL_MARK_BEGIN: case LINK_TEXT_MARK_BEGIN:
   case IMAGE_TEXT_MARK_BEGIN: case IMAGE_TEXT: case TRAILING_COMMENT: case LINK_LABEL_START:
   // A code span holds no delimiter, so it changes no closer probe's answer.
@@ -21101,6 +21102,50 @@ static void take_mark_run(Scanner *s, TSLexer *lexer) {
 static bool plus_minus_asked(Scanner *s, const int32_t marks[MARKS_READ]) {
   return marks[0] == '+' && marks[1] == '-' &&
          (marks[2] != '-' || (marks[3] == '}' && braced_open(s, DELETE)));
+}
+
+// From a `!`: a bracket behind it forms a span and no image.
+static bool span_behind_mark(Scanner *s, BracketProbe *probe) {
+  // Past the cap a bracket is text (C2-I-118) and the notes bound no probe.
+  if (inline_depth(s) >= MAX_NESTING_DEPTH) return false;
+  TSLexer *lexer = &probe->lexer;
+  advance(s, lexer);
+  if (lexer->lookahead != '[') return false;
+  advance(s, lexer);
+  uint32_t text = probe->position, base = s->col_base;
+  // A destination or a label is not read: no block stands right behind the `]`.
+  bool span = scan_qualified_bracket_close(s, probe, NULL);
+  if (span) {
+    advance(s, lexer);
+    span = lexer->lookahead == '{' && probe_attribute_atom(s, probe);
+  }
+  s->col_base = base;
+  if (!span) return false;
+  // Over source text the bracket may pair elsewhere and have an image's tail.
+  uint16_t state = s->state;
+  bool collapsed = s->blank_collapsed, label = s->bracket_label_follows;
+  bracket_probe_rewind(probe, text);
+  probe->image_text = true;
+  bool image = probe_square_bracket_lookahead_states(s, probe, NULL) && image_tail_ahead(s, probe);
+  s->col_base = base;
+  s->state = state;
+  s->blank_collapsed = collapsed;
+  s->bracket_label_follows = label;
+  return !image;
+}
+
+/// Before a bracket that forms a span and no image a `!` is text (C2-I-074).
+/// Without this zero-width token the lexer would take the `![` whole, and the
+/// attribute block would have no host.
+static bool scan_mark_before_span(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
+  if (!valid_symbols[MARK_BEFORE_SPAN] || valid_symbols[ERROR] || lexer->lookahead != '!' ||
+      s->host_advances) return false;
+  mark_end(s, lexer);
+  BracketProbe probe = bracket_probe_new(s, lexer);
+  bool span = span_behind_mark(s, &probe);
+  array_delete(&probe.characters);
+  lexer->result_symbol = MARK_BEFORE_SPAN;
+  return span;
 }
 
 /// `(tm)`, and `+-` where neither neighbor is another `+` or `-` (C2-I-117),
@@ -21345,6 +21390,7 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
   if (found && (s->state & STATE_MARK_BEFORE_COMMENT) && !keeps_probe_notes((TokenType)lexer->result_symbol) &&
       !(peek_block(s) && peek_block(s)->type == CODE_BLOCK)) s->state &= (uint16_t)~STATE_MARK_BEFORE_COMMENT;
   if (!found && scan_typographic_sign(s, lexer, valid_symbols, entry_char)) found = true;
+  if (!found && scan_mark_before_span(s, lexer, valid_symbols)) found = true;
   if (s->note_here && !scan_right_behind(s, lexer, valid_symbols, &found, closer_char, closer_col)) return true;
   if (found && s->attribute_id_pending) {
     TokenType token = (TokenType)lexer->result_symbol;
@@ -24006,9 +24052,20 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
   if (valid_symbols[CAPTION_HOST_LINE] &&
       (lexer->lookahead == '!' || lexer->lookahead == '$')) {
     mark_end(s, lexer);
+    // A reader above may have passed the backslash before the mark.
+    bool at_mark = !s->host_advances;
     BracketProbe probe = bracket_probe_new(s, lexer);
     bool host_line = caption_host_line_ahead(s, &probe);
+    bool span = false;
+    if (!host_line && at_mark && valid_symbols[MARK_BEFORE_SPAN] && !valid_symbols[ERROR]) {
+      bracket_probe_rewind(&probe, 0);
+      span = probe.lexer.lookahead == '!' && span_behind_mark(s, &probe);
+    }
     array_delete(&probe.characters);
+    if (span) {
+      lexer->result_symbol = MARK_BEFORE_SPAN;
+      return true;
+    }
     if (host_line) {
       s->caption_gap = CAPTION_HOST_IMAGE_LINE;
       lexer->result_symbol = CAPTION_HOST_LINE;
