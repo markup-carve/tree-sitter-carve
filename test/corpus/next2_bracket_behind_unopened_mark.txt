@@ -1,0 +1,42 @@
+====================================================================
+C2-I-006: a bracket behind a mark that opened nothing keeps its text
+====================================================================
+:x[/] ![a *b* c]
+
+:x[/]![*/[](*/a /
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end)))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content))
+    (strong
+      (strong_begin)
+      (content)
+      (strong_end))))
+
+==================================================================
+C2-I-006: the same in a cell, behind an attribute on the extension
+==================================================================
+| :x[/]{.c} |
+---
+
+(document
+  (table
+    (table_row
+      (table_cell
+        (extension_inline
+          (extension_marker_begin)
+          (content))
+        (inline_attribute
+          (args
+            (class)))))))
