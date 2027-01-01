@@ -51,3 +51,21 @@ C2-I-059: a slash alone closes a pair around a braced deletion
           (content)
           (emphasis_end)))
       (delete_end))))
+
+================================================================================
+C2-I-059: a star before a slash and a word closes a pair around a braced deletion
+================================================================================
+{-/*a {-*/b-}
+
+--------------------------------------------------------------------------------
+
+(document
+  (paragraph
+    (delete
+      (delete_begin)
+      (content
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end)))
+      (delete_end))))
