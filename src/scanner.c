@@ -22680,6 +22680,19 @@ static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
         advance(s, lexer);
         uint32_t bracket_restart = decision_probe.position;
         uint32_t bracket_base = s->col_base;
+        // A footnote label is one atom (C2-I-087).
+        if (lexer->lookahead == '^' && previous != '!' && previous != '^' && !s->caret_ordinary && !find_inline(s, INLINE_NOTE)) {
+          bool raw_closer = s->combined_raw_closer, raw_strong_closer = s->combined_raw_strong_closer;
+          if (probe_footnote_atom(s, &decision_probe, bracket_restart - 1) == FOOTNOTE_LABEL_READ) {
+            s->combined_raw_closer = raw_closer;
+            s->combined_raw_strong_closer = raw_strong_closer;
+            previous = 'x';
+            ++characters;
+            continue;
+          }
+          bracket_probe_rewind(&decision_probe, bracket_restart);
+          s->col_base = bracket_base;
+        }
         s->combined_raw_pair = false;
         s->combined_raw_strong_closer = false;
         s->combined_raw_previous = 0;

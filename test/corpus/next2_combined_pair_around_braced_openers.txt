@@ -86,3 +86,20 @@ C2-I-059: a braced emphasis in a strong behind a slash closes at its own closer
           (content)
           (emphasis_end)))
       (strong_end))))
+
+================================================================================
+C2-I-087: a footnote label with a bracket is one atom in a strong behind a slash
+================================================================================
+/*a [^a[b]* ]
+---
+
+(document
+  (paragraph
+    (strong
+      (strong_begin)
+      (content
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end)))
+      (strong_end))))

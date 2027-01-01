@@ -208,6 +208,7 @@ static const Shape SHAPES[] = {
     {"open footnote labels behind words before one star", "*a ", "x [^a", "*\n"},
     {"braced openers before slashes and stars", "{+a ", "/*a {*", "\n", .limit = 16},
     {"braced openers before slashes and stars in a cell", "| ", "x {+a /*a ", " |\n", .limit = 16},
+    {"footnote labels before slashes and stars in a cell", "| ", "[^a[b] /*a ", " |\n", .limit = 16},
     {"a long word before a period", "See ", "abc123def0", ".pdf\n"},
     // Words of 260 characters, the scanner's LONG_WORD and more.
     {"long words joined by periods (#844)", "",
