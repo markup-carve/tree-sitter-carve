@@ -3819,6 +3819,8 @@ typedef struct {
   bool image_text;
   // The probe reads a note's content, where a caret pair is no atom.
   bool note_text;
+  // The probe looks for the closer of an extension's payload.
+  bool payload;
   // The `]` from the probe start to the end a bracket scan has read to.
   uint32_t closers_to_end;
   bool closers_known;
@@ -17034,7 +17036,8 @@ static FootnoteLabelRead probe_footnote_atom(Scanner *s, BracketProbe *probe, ui
   advance(s, lexer);
   bool bracket = false, label = footnote_label_scan(s, lexer, &bracket);
   if (!label && lexer->lookahead != ']' && !probe->extension_cut) probe->open_label_to = probe->position;
-  if (label && bracket) {
+  // What stands behind a label moves no closer of the payload around it.
+  if (label && bracket && !probe->payload) {
     uint32_t behind = probe->position;
     label = !footnote_tail_unfinished(s, lexer);
     bracket_probe_rewind(probe, behind);
@@ -17496,6 +17499,7 @@ static bool extension_payload_close(Scanner *s, TSLexer *host, uint32_t *close, 
   BracketProbe probe = bracket_probe_new(s, host);
   // The probe starts behind this extension's own `[`, which its `]` pairs with.
   probe.characters.contents[0].line_depth = 1;
+  probe.payload = true;
   bool closed = scan_qualified_bracket_close(s, &probe, NULL);
   if (closed) {
     uint32_t closer = probe.position;

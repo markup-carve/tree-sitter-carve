@@ -214,12 +214,15 @@ A link behind a mark that opened nothing in a cell
   (table
     (table_row
       (table_cell
-        (inline_link
-          (link_text
-            (extension_inline
-              (extension_marker_begin)
-              (content)))
-          (inline_link_destination)))
+        (extension_inline
+          (extension_marker_begin)
+          (content
+            (inline_link
+              (link_text
+                (extension_inline
+                  (extension_marker_begin)
+                  (content)))
+              (inline_link_destination)))))
       (table_cell))))
 
 ================================================================================

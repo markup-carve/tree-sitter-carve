@@ -61,3 +61,25 @@ C2-I-074, C2-I-095: an image in an extension payload may start with a caret
     (extension_inline
       (extension_marker_begin)
       (content))))
+
+====================================================================================================
+C2-I-087, C2-I-094: a label with a bracket before an open parenthesis moves no closer of the payload
+====================================================================================================
+:x[[^a[b](foo]
+
+:x[*a [^a[b](foo* c]
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content)))
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (strong
+          (strong_begin)
+          (content)
+          (strong_end))))))
