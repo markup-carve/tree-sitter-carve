@@ -11899,6 +11899,10 @@ static bool scan_value(Scanner *s, TSLexer *lexer, bool *empty) {
     // Cells are split before their content is read (C2-B-169), but a pipe in a
     // row attribute's value is none (C2-B-166).
     bool in_row = !s->row_attribute_run && find_block(s, TABLE_ROW) != NULL;
+    // The open backtick run. It hides a pipe where it closes in the value, the
+    // only part of the line read here.
+    uint32_t ticks = 0;
+    bool hidden_pipe = false;
     // Opening quote.
     advance(s, lexer);
     if (empty && lexer->lookahead == quote) *empty = true;
@@ -11907,11 +11911,24 @@ static bool scan_value(Scanner *s, TSLexer *lexer, bool *empty) {
     while (!lexer->eof(lexer) && !at_line_end(lexer)) {
       if (lexer->lookahead == quote) {
         advance(s, lexer);
-        return true;
+        return !hidden_pipe;
       }
-      if (lexer->lookahead == '|' && in_row) return false;
+      if (lexer->lookahead == '`' && in_row) {
+        uint32_t run = 0;
+        for (; lexer->lookahead == '`'; ++run) advance(s, lexer);
+        if (!ticks) ticks = run;
+        else if (ticks == run) ticks = 0;
+        if (!ticks) hidden_pipe = false;
+        continue;
+      }
+      if (lexer->lookahead == '|' && in_row) {
+        if (!ticks) return false;
+        hidden_pipe = true;
+      }
       if (lexer->lookahead == '\\') {
         advance(s, lexer);
+        // A backslash in code escapes no backtick.
+        if (ticks && lexer->lookahead == '`') continue;
         if (lexer->eof(lexer) || at_line_end(lexer)) {
           return false;
         }
