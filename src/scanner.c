@@ -649,7 +649,7 @@ typedef struct {
   // Spans use it to count how many fallback symbols was returned after the
   // opening tag.
   // Verbatim counts the number of open and closing ticks.
-  // An extension keeps `EXTENSION_FALLBACK` and its closer note above it.
+  // An extension keeps `EXTENSION_UNEVEN` and its closer note above it.
   uint8_t data;
   // `INLINE_BRACED` and `INLINE_STOPS_AT_SPAN_CLOSER`. Packed into the type
   // byte's spare bits on the wire.
@@ -677,11 +677,12 @@ static uint32_t extension_close_column(const Inline *extension) {
   return (extension->literal_closes & ((UINT32_C(1) << EXTENSION_CLOSE_COLUMN_BITS) - 1)) - 1;
 }
 
-// The closer is not the `]` at bracket depth zero (`extension_payload_close`).
-static const uint8_t EXTENSION_FALLBACK = 1 << 0;
+// Counted without regard to code, comments and attribute blocks, a `[` of the
+// payload is still open at the closer, so no raw depth tells where that is.
+static const uint8_t EXTENSION_UNEVEN = 1 << 0;
 
 // What stands behind an extension's closer, in the seven bits above
-// `EXTENSION_FALLBACK`: the characters to the line feed where they are at most
+// `EXTENSION_UNEVEN`: the characters to the line feed where they are at most
 // `CLOSER_TEXT`, or `CLOSER_AT_EOF` and those to the end of input, else a hash
 // of that many. A `]` with other text behind it is not the closer, which spares
 // the column read. `CLOSER_BY_COLUMN` leaves the column alone to tell.
@@ -4023,7 +4024,7 @@ static BracketProbe bracket_probe_new(Scanner *s, TSLexer *host) {
   if (extension && extension->literal_closes) {
     probe.cut_positioned = true;
     probe.cut_text = has_closer_note(extension) ? extension_closer_note(extension) : CLOSER_BY_COLUMN;
-    probe.cut_at_depth = !(extension->data & EXTENSION_FALLBACK) && has_closer_note(extension);
+    probe.cut_at_depth = !(extension->data & EXTENSION_UNEVEN) && has_closer_note(extension);
     uint32_t newlines = extension_close_newlines(extension);
     probe.cut_newlines = newlines > s->host_newlines ? newlines - s->host_newlines : 0;
     probe.cut_column = extension_close_column(extension);
@@ -15047,11 +15048,10 @@ static Inline *find_inline(Scanner *s, InlineType type) {
 }
 
 // The innermost extension when no unescaped `]` comes before its closer, so
-// no bracket construct can complete inside it: the closer is the first raw
-// `]`, or the fallback for an unbalanced `[` (`data` set).
+// no bracket construct can complete inside it: the closer is the first raw `]`.
 static Inline *first_bracket_extension(Scanner *s) {
   Inline *extension = find_inline(s, EXTENSION);
-  return extension && (!extension->literal_closes || (extension->data & EXTENSION_FALLBACK)) ? extension : NULL;
+  return extension && !extension->literal_closes ? extension : NULL;
 }
 
 // Does the host lexer stand on the innermost extension's closing `]`?
@@ -17231,6 +17231,18 @@ static bool cell_ends_at_pipe(Scanner *s, const BracketProbe *probe, uint32_t si
   return !in_name && !holds_pipe && (label ? labels : !open_span_holds_pipe(s, true));
 }
 
+// Counted as `line_depth` counts them, an unescaped `[` before `end` is open there.
+static bool raw_bracket_open_at(const BracketProbe *probe, uint32_t end) {
+  uint32_t depth = 0;
+  for (uint32_t i = 0; i < end; ++i) {
+    const BracketProbeCharacter *c = &probe->characters.contents[i];
+    if (c->character == '\n' || c->character == '\r') depth = 0;
+    else if (c->character == '[' && !c->escaped) ++depth;
+    else if (c->character == ']' && !c->escaped && depth) --depth;
+  }
+  return depth > 0;
+}
+
 // An extension's payload closes at the `]` its `[` pairs with (C2-I-094); with
 // none the opener is text. `*close` receives that closer's encoded position, or
 // zero when it is the first raw `]` ahead.
@@ -17261,7 +17273,8 @@ static bool extension_payload_close(Scanner *s, TSLexer *host, uint32_t *close, 
       if (newlines < (UINT32_C(1) << (32 - EXTENSION_CLOSE_COLUMN_BITS)) &&
           column < (UINT32_C(1) << EXTENSION_CLOSE_COLUMN_BITS)) {
         *close = newlines << EXTENSION_CLOSE_COLUMN_BITS | column;
-        *data = extension_closer_data(s, &probe, closer);
+        bool uneven = raw_bracket_open_at(&probe, closer);
+        *data = extension_closer_data(s, &probe, closer) | (uneven ? EXTENSION_UNEVEN : 0);
       } else {
         closed = false;
       }
