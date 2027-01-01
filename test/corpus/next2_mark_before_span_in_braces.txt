@@ -18,12 +18,17 @@ next *b*
       (highlighted_begin)
       (content
         (span
-          (content)
+          (content
+            (span
+              (content)
+              (inline_attribute
+                (args
+                  (key_value
+                    (key)
+                    (value))))))
           (inline_attribute
             (args
-              (key_value
-                (key)
-                (value))))))
+              (class)))))
       (highlighted_end)))
   (paragraph
     (highlighted

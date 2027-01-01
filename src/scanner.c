@@ -16174,6 +16174,8 @@ static bool plain_bracket_run_scan(Scanner *s, TSLexer *lexer, BracketProbe *pro
   bool plain = true;
   bool punctuation = false;
   bool continued = false;
+  // A brace or a parenthesis was read, whose atom may hold a `]` that pairs with nothing.
+  bool atoms = false;
   while (!lexer->eof(lexer) && !extension_closes_here(s, lexer)) {
     // See `plain_pair_note`: past it the first `[` closes nothing, and a run
     // that is not plain then reads as nothing.
@@ -16220,6 +16222,7 @@ static bool plain_bracket_run_scan(Scanner *s, TSLexer *lexer, BracketProbe *pro
       continue;
     }
     if (!carve_is_alnum_ascii(c) && c != '[' && c != ']' && c != ' ' && c != '\t' && c < 0x80) plain = false;
+    if (c == '{' || c == '(') atoms = true;
     if (c == '\\') {
       advance(s, lexer);
       if (lexer->eof(lexer) || at_line_end(lexer)) return false;
@@ -16241,6 +16244,7 @@ static bool plain_bracket_run_scan(Scanner *s, TSLexer *lexer, BracketProbe *pro
       if (lexer->lookahead == '[') plain = false;
       if (depth < prefix - 1 && (lexer->lookahead == '(' ||
           lexer->lookahead == '[' || lexer->lookahead == '{')) return false;
+      if (depth == 0 && atoms) return false;
       if (depth == 0) {
         // Leave the innermost opener to the regular lexer: it may start a
         // footnote, citation, link or attributed span.
