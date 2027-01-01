@@ -83,3 +83,17 @@ C2-I-087, C2-I-094: a label with a bracket before an open parenthesis moves no c
           (strong_begin)
           (content)
           (strong_end))))))
+
+=============================================================
+C2-I-089, C2-I-095: a note in a payload may hold a lone caret
+=============================================================
+:x[^[^]]
+---
+
+(document
+  (paragraph
+    (extension_inline
+      (extension_marker_begin)
+      (content
+        (inline_note
+          (content))))))

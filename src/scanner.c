@@ -17182,11 +17182,13 @@ static bool scan_qualified_bracket_close(Scanner *s, BracketProbe *probe, Inline
         s->col_base = base;
       }
       // Outside a note a caret pair is atomic, and one with no label opens no
-      // pair (C2-I-087). Behind a `!` it is an image's bracket (C2-I-074).
+      // pair (C2-I-087). Behind a `!` it is an image's bracket (C2-I-074), and
+      // in a payload one behind a `^` is a note's (C2-I-089).
       if (lexer->lookahead == '^' &&
           !(footnotes_atomic && !probe_open_holds_note(probe, open.contents, open.size)))
         caret_as_brackets = true;
       if (lexer->lookahead == '^' && footnotes_atomic && !probe_marks_opener(probe, at, '!') &&
+          !(probe->payload && probe_marks_opener(probe, at, '^')) &&
           !probe_open_holds_note(probe, open.contents, open.size)) {
         FootnoteLabelRead label = probe_footnote_atom(s, probe, at);
         if (label == FOOTNOTE_LABEL_READ) {
