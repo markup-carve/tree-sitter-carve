@@ -1,0 +1,227 @@
+================================================================================
+C2-B-091: an attribute line above a heading stays out of the section it ends
+================================================================================
+
+= First
+
+Text.
+
+{#two}
+= Second
+
+Body.
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (heading
+      (marker)
+      (content))
+    (section_content
+      (paragraph)))
+  (block_attribute
+    (args
+      (identifier)))
+  (section
+    (heading
+      (marker)
+      (content))
+    (section_content
+      (paragraph))))
+
+================================================================================
+C2-B-091: a run with a comment line ends every section the heading ends
+================================================================================
+
+= A
+
+== B
+
+- item
+
+{.a}
+%% c
+{.b}{.c}
+# C
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (heading
+      (marker)
+      (content))
+    (section_content
+      (section
+        (heading
+          (marker)
+          (content))
+        (section_content
+          (list
+            (list_item
+              (list_marker_dash)
+              (list_item_content
+                (paragraph))))))))
+  (block_attribute
+    (args
+      (class)))
+  (comment_line)
+  (block_attribute
+    (args
+      (class))
+    (args
+      (class)))
+  (section
+    (heading
+      (marker)
+      (content))))
+
+================================================================================
+C2-B-091: an attribute line above a deeper heading or another block stays inside
+================================================================================
+
+= A
+
+{.a}
+== B
+
+{.b}
+para
+
+{.c}
+
+{=hi=} x
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (heading
+      (marker)
+      (content))
+    (section_content
+      (block_attribute
+        (args
+          (class)))
+      (section
+        (heading
+          (marker)
+          (content))
+        (section_content
+          (block_attribute
+            (args
+              (class)))
+          (paragraph)
+          (paragraph)
+          (paragraph
+            (highlighted
+              (highlighted_begin)
+              (content)
+              (highlighted_end))))))))
+
+================================================================================
+C2-B-092: a marker without content is text and ends no section
+================================================================================
+
+= A
+
+{.a}
+=
+
+# 
+
+para
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (heading
+      (marker)
+      (content))
+    (section_content
+      (block_attribute
+        (args
+          (class)))
+      (paragraph)
+      (paragraph)
+      (paragraph))))
+
+================================================================================
+C2-B-091: a caption above the attribute line, and a caption above a brace line
+================================================================================
+
+= A
+
+> q
+^ cap
+{.a}
+= B
+
+> q
+^ cap
+{=x=}
+[^n]: x
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (heading
+      (marker)
+      (content))
+    (section_content
+      (block_quote
+        (block_quote_marker)
+        (content
+          (paragraph)))
+      (caption
+        (caption_marker)
+        (caption_content))))
+  (block_attribute
+    (args
+      (class)))
+  (section
+    (heading
+      (marker)
+      (content))
+    (section_content
+      (block_quote
+        (block_quote_marker)
+        (content
+          (paragraph)))
+      (caption
+        (caption_marker)
+        (caption_content))
+      (paragraph
+        (highlighted
+          (highlighted_begin)
+          (content)
+          (highlighted_end))
+        (footnote_reference
+          (footnote_marker_begin)
+          (reference_label)
+          (footnote_marker_end))))))
+
+================================================================================
+C2-B-236: an id above still makes the snippet definition below a paragraph
+================================================================================
+
+= A
+
+{#b}
+{$v}: 1
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (heading
+      (marker)
+      (content))
+    (section_content
+      (block_attribute
+        (args
+          (identifier)))
+      (paragraph))))

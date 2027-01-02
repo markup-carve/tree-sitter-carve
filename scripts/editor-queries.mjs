@@ -28,6 +28,7 @@ for (const [source, type] of [
   ['%%%\nhidden\n%%%\n', 'fenced_comment_block'],
 ]) has(fold, source, 'fold', type, source);
 has(fold, '{table}\n```csv\na,b\n```\n', 'fold', 'table', '```csv\na,b\n```\n');
+has(fold, '= First\n\nText.\n\n{#two}\n= Second\n\nBody.\n', 'fold', 'section', '= First\n\nText.\n\n');
 
 // A corpus tree shows no ranges, so the cell text is checked here.
 for (const [source, cells] of [

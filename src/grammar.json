@@ -567,6 +567,10 @@
         {
           "type": "SYMBOL",
           "name": "_newline"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_attribute_run_check"
         }
       ]
     },
@@ -15763,6 +15767,10 @@
     {
       "type": "SYMBOL",
       "name": "_caret_span_begin"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_attribute_run_check"
     }
   ],
   "inline": [
