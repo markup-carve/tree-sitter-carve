@@ -9697,8 +9697,8 @@ static bool parse_heading(Scanner *s, TSLexer *lexer,
       lexer->result_symbol = HEADING_BEGIN;
       return true;
     }
-  } else if (hash_count == 0 && top_heading) {
-    // No `#`, and a heading is open. It ended at its own newline, so it closes
+  } else if (top_heading) {
+    // No heading marker, and a heading is open. It ended at its own newline, so it closes
     // here no matter what this line is -- blank, a container closer, or the
     // plain text that used to fold in.
     if (valid_symbols[BLOCK_CLOSE]) {
