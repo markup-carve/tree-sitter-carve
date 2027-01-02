@@ -9613,7 +9613,7 @@ static bool parse_heading(Scanner *s, TSLexer *lexer,
   uint32_t marker_column = line_column(s, lexer);
   int32_t heading_mark = lexer->lookahead;
   uint8_t hash_count = heading_mark == '#' || heading_mark == '='
-                           ? consume_chars(s, lexer, (char)heading_mark) : 0;
+                           ? (uint8_t)consume_wide_run(s, lexer, (char)heading_mark, 7) : 0;
 
   // A `#` short of its owner's margin is no heading MARKER (PART 0 S3).
   if (hash_count > 0 && has_extra_indent(s) && s->block_quote_level == 0 &&
