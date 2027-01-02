@@ -583,6 +583,7 @@ module.exports = grammar({
         $.abbreviation_definition,
         alias($._blank_abbreviation_line, $.paragraph),
         $._newline,
+        $._attribute_run_check,
       ),
     _block_with_heading: ($) =>
       seq(
@@ -4063,5 +4064,7 @@ module.exports = grammar({
     // The `[` behind that `!` where a caret follows, which the lexer would
     // otherwise take with it as a footnote's `[^`.
     $._caret_span_begin,
+    // Zero width, before a brace line that does not end the section above it.
+    $._attribute_run_check,
   ],
 });

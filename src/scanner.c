@@ -384,6 +384,7 @@ typedef enum {
   TABLE_ROW_ATTRIBUTE_BEGIN,
   MARK_BEFORE_SPAN,
   CARET_SPAN_BEGIN,
+  ATTRIBUTE_RUN_CHECK,
 } TokenType;
 
 // In `caret_ordinary`: the next bracket is a span that starts with a caret.
@@ -565,6 +566,8 @@ static const uint8_t BLOCK_FLAG_DESCRIPTION_FENCE_HAS_CLOSER = 1 << 7;
 /// Shares bit 0 with `BLOCK_FLAG_LINE_BLOCK`, which is only ever set on and
 /// read from a DIV or a FIGURE_GROUP.
 static const uint8_t BLOCK_FLAG_BODY_OWNED_BY_FENCE = 1 << 0;
+// On a SECTION: the brace line at the lexer does not end it.
+static const uint8_t BLOCK_FLAG_SECTION_RUN_CHECKED = 1 << 0;
 
 typedef enum {
   VERBATIM,
@@ -1052,6 +1055,8 @@ typedef struct {
   // Set by `attribute_line_taken` when the run ends with its container.
   // Read in the same scan call only.
   bool attribute_run_ends;
+  // Set by `attribute_run_line` when the first block of the line is empty.
+  bool attribute_run_empty;
   bool attribute_saw_table;
   // Items and ids read by the attribute scans of this call. Transient.
   uint8_t attribute_items;
@@ -6518,7 +6523,9 @@ static AttributeRunLine attribute_run_line(Scanner *s, TSLexer *lexer) {
                                                      : RUN_LINE_OTHER;
   }
   s->attribute_block_line = true;
+  s->attribute_items = 0;
   bool attribute = scan_inline_attribute_body(s, lexer);
+  s->attribute_run_empty = s->attribute_items == 0;
   while (attribute && lexer->lookahead == '{') {
     attribute = scan_valid_inline_attribute(s, lexer);
   }
@@ -6583,6 +6590,66 @@ static bool attribute_line_taken(Scanner *s, TSLexer *lexer) {
   if (proven) taken = true;
   if (taken && next_attribute) s->state |= STATE_PROVEN_RUN;
   return taken;
+}
+
+/// Do the attribute lines at the lexer belong to a heading that ends `section`
+/// (C2-B-091)? Comment-only lines wait with them. Reads ahead only.
+static bool attribute_run_ends_section(Scanner *s, TSLexer *lexer, Block *section) {
+  uint16_t indent = s->indent;
+  uint8_t level = s->block_quote_level;
+  uint16_t state = s->state;
+  uint32_t col_base = s->col_base;
+  bool saw_table = s->attribute_saw_table;
+  bool ends = false;
+  bool attribute = false;
+  while (!lexer->eof(lexer)) {
+    int32_t mark = lexer->lookahead;
+    if (attribute && (mark == '=' || mark == '#')) {
+      uint16_t count = consume_wide_run(s, lexer, (char)mark, 7);
+      ends = count <= 6 && section->data >= count && lexer->lookahead == ' ' &&
+          marker_line_has_content(s, lexer);
+      break;
+    }
+    AttributeRunLine line = attribute_run_line(s, lexer);
+    // A quote that opens here takes the run, and a line that starts with `{}` is text.
+    if (s->block_quote_level > 0 || (line == RUN_LINE_ATTRIBUTE && s->attribute_run_empty)) break;
+    if (line != RUN_LINE_ATTRIBUTE && !(attribute && line == RUN_LINE_COMMENT)) break;
+    attribute = true;
+    if (lexer->eof(lexer)) break;
+    consume_line_end(s, lexer);
+  }
+  s->indent = indent;
+  s->block_quote_level = level;
+  s->state = state;
+  s->col_base = col_base;
+  s->attribute_saw_table = saw_table;
+  return ends;
+}
+
+/// Before the first attribute line of a run in a section. The `{` token is one
+/// character, so the section has to end in a token of its own in front of it;
+/// any other brace line gets the zero-width check token once.
+static bool parse_attribute_run_check(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
+  Block *section = peek_block(s);
+  if (!section || section->type != SECTION) return false;
+  bool checked = (section->flags & BLOCK_FLAG_SECTION_RUN_CHECKED) != 0;
+  section->flags &= (uint8_t)~BLOCK_FLAG_SECTION_RUN_CHECKED;
+  if (checked || lexer->lookahead != '{' || !valid_symbols[ATTRIBUTE_RUN_CHECK] ||
+      !valid_symbols[BLOCK_CLOSE] || valid_symbols[ERROR] ||
+      // A caption above ends in a token of its own first.
+      valid_symbols[CLOSE_PARAGRAPH] || valid_symbols[FRONTMATTER_REST] ||
+      (s->state & STATE_PROVEN_RUN) || line_column(s, lexer) != 0) {
+    return false;
+  }
+  mark_end(s, lexer);
+  if (attribute_run_ends_section(s, lexer, section)) {
+    lexer->result_symbol = BLOCK_CLOSE;
+    remove_block(s);
+  } else {
+    section->flags |= BLOCK_FLAG_SECTION_RUN_CHECKED;
+    lexer->result_symbol = ATTRIBUTE_RUN_CHECK;
+  }
+  return true;
 }
 
 static bool parse_table_quote_continuation(Scanner *s, TSLexer *lexer,
@@ -9546,7 +9613,7 @@ static bool parse_heading(Scanner *s, TSLexer *lexer,
   uint32_t marker_column = line_column(s, lexer);
   int32_t heading_mark = lexer->lookahead;
   uint8_t hash_count = heading_mark == '#' || heading_mark == '='
-                           ? consume_chars(s, lexer, (char)heading_mark) : 0;
+                           ? (uint8_t)consume_wide_run(s, lexer, (char)heading_mark, 7) : 0;
 
   // A `#` short of its owner's margin is no heading MARKER (PART 0 S3).
   if (hash_count > 0 && has_extra_indent(s) && s->block_quote_level == 0 &&
@@ -9599,6 +9666,8 @@ static bool parse_heading(Scanner *s, TSLexer *lexer,
       // re-scanned afterwards -- which is why nothing may mark the token end
       // above this point.
       if (top && top->type == SECTION && top->data >= hash_count) {
+        // A marker without content is text, which ends no section.
+        if (!marker_line_has_content(s, lexer)) return false;
         // NOTE closing multiple nested sections requires us to re-scan the
         // heading when we return without saving our work.
         lexer->result_symbol = BLOCK_CLOSE;
@@ -9628,8 +9697,8 @@ static bool parse_heading(Scanner *s, TSLexer *lexer,
       lexer->result_symbol = HEADING_BEGIN;
       return true;
     }
-  } else if (hash_count == 0 && top_heading) {
-    // No `#`, and a heading is open. It ended at its own newline, so it closes
+  } else if (top_heading) {
+    // No heading marker, and a heading is open. It ended at its own newline, so it closes
     // here no matter what this line is -- blank, a container closer, or the
     // plain text that used to fold in.
     if (valid_symbols[BLOCK_CLOSE]) {
@@ -21670,7 +21739,7 @@ bool tree_sitter_carve_external_scanner_scan(void *payload, TSLexer *lexer,
   if (found && s->attribute_id_pending) {
     TokenType token = (TokenType)lexer->result_symbol;
     if (token != BLOCK_ATTRIBUTE_BEGIN && token != NEWLINE && token != EOF_OR_NEWLINE &&
-        token != MID_LINE_SPACE) {
+        token != MID_LINE_SPACE && token != ATTRIBUTE_RUN_CHECK) {
       s->attribute_id_pending = false;
     }
   }
@@ -21984,6 +22053,7 @@ static bool plain_mid_line_bracket(const Scanner *s, TSLexer *lexer, const bool 
 }
 
 static bool scan(Scanner *s, TSLexer *lexer, const bool *valid_symbols) {
+  if (parse_attribute_run_check(s, lexer, valid_symbols)) return true;
   s->plus_scan_spent = false;
   if (valid_symbols[IMAGE_TEXT] && !valid_symbols[ERROR]) {
     if (parse_image_text(s, lexer)) return true;

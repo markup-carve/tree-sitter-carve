@@ -28,6 +28,24 @@ for (const [source, type] of [
   ['%%%\nhidden\n%%%\n', 'fenced_comment_block'],
 ]) has(fold, source, 'fold', type, source);
 has(fold, '{table}\n```csv\na,b\n```\n', 'fold', 'table', '```csv\na,b\n```\n');
+has(fold, '= First\n\nText.\n\n{#two}\n= Second\n\nBody.\n', 'fold', 'section', '= First\n\nText.\n\n');
+
+// A corpus file cannot hold these two: a long marker run and `---json` read as its own separators.
+for (const width of [256, 257]) {
+  const source = `= A\n\n{.a}\n${'='.repeat(width)} t\n`;
+  has(fold, source, 'fold', 'section', source);
+}
+// More than six marks, or marks without a space, are text, also directly below a heading.
+for (const mark of '=#') for (const gap of ['', '\n']) for (const host of ['', '> ', '- ']) {
+  const lead = host === '- ' ? '  ' : host;
+  for (const [width, text] of [[6, ' t'], [7, ' t'], [255, ' t'], [256, ' t'], [257, ' t'], [1, 't'], [7, ''], [256, '']]) {
+    const source = `${host}= A\n${gap && lead + gap}${lead}${mark.repeat(width)}${text}\n`;
+    const { rootNode } = parser.parse(source);
+    assert.equal(rootNode.hasError, false, source);
+    assert.equal(rootNode.descendantsOfType('heading').length, width === 6 ? 2 : 1, source);
+  }
+}
+has(fold, '= A\n\n---json\n{"name":1}\n', 'fold', 'frontmatter', '---json\n{"name":1}\n');
 
 // A corpus tree shows no ranges, so the cell text is checked here.
 for (const [source, cells] of [
