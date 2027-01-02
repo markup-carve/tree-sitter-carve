@@ -225,3 +225,52 @@ C2-B-236: an id above still makes the snippet definition below a paragraph
         (args
           (identifier)))
       (paragraph))))
+
+================================================================================
+C2-B-090: an empty block starts no attribute line, so the section goes on
+================================================================================
+
+= A
+
+{}
+= B
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (heading
+      (marker)
+      (content))
+    (section_content
+      (paragraph))))
+
+================================================================================
+C2-B-091: a quote takes the attribute line above it
+================================================================================
+
+= A
+
+{.a}
+> %% note
+= B
+
+--------------------------------------------------------------------------------
+
+(document
+  (section
+    (heading
+      (marker)
+      (content))
+    (section_content
+      (block_attribute
+        (args
+          (class)))
+      (block_quote
+        (block_quote_marker)
+        (content
+          (comment_line)))))
+  (section
+    (heading
+      (marker)
+      (content))))

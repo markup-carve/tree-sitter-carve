@@ -30,6 +30,9 @@ for (const [source, type] of [
 has(fold, '{table}\n```csv\na,b\n```\n', 'fold', 'table', '```csv\na,b\n```\n');
 has(fold, '= First\n\nText.\n\n{#two}\n= Second\n\nBody.\n', 'fold', 'section', '= First\n\nText.\n\n');
 
+// A corpus file cannot hold these two: a long marker run and `---json` read as its own separators.
+for (const source of [`= A\n\n{.a}\n${'='.repeat(256)} t\n`, '= A\n\n---json\n{"name":1}\n']) has(fold, source, 'fold', 'section', source);
+
 // A corpus tree shows no ranges, so the cell text is checked here.
 for (const [source, cells] of [
   ['|Ann|30|\n', ['Ann', '30']],

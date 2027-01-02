@@ -1055,6 +1055,8 @@ typedef struct {
   // Set by `attribute_line_taken` when the run ends with its container.
   // Read in the same scan call only.
   bool attribute_run_ends;
+  // Set by `attribute_run_line` when the first block of the line is empty.
+  bool attribute_run_empty;
   bool attribute_saw_table;
   // Items and ids read by the attribute scans of this call. Transient.
   uint8_t attribute_items;
@@ -6521,7 +6523,9 @@ static AttributeRunLine attribute_run_line(Scanner *s, TSLexer *lexer) {
                                                      : RUN_LINE_OTHER;
   }
   s->attribute_block_line = true;
+  s->attribute_items = 0;
   bool attribute = scan_inline_attribute_body(s, lexer);
+  s->attribute_run_empty = s->attribute_items == 0;
   while (attribute && lexer->lookahead == '{') {
     attribute = scan_valid_inline_attribute(s, lexer);
   }
@@ -6601,12 +6605,14 @@ static bool attribute_run_ends_section(Scanner *s, TSLexer *lexer, Block *sectio
   while (!lexer->eof(lexer)) {
     int32_t mark = lexer->lookahead;
     if (attribute && (mark == '=' || mark == '#')) {
-      uint8_t count = consume_chars(s, lexer, (char)mark);
+      uint16_t count = consume_wide_run(s, lexer, (char)mark, 7);
       ends = count <= 6 && section->data >= count && lexer->lookahead == ' ' &&
           marker_line_has_content(s, lexer);
       break;
     }
     AttributeRunLine line = attribute_run_line(s, lexer);
+    // A quote that opens here takes the run, and a line that starts with `{}` is text.
+    if (s->block_quote_level > 0 || (line == RUN_LINE_ATTRIBUTE && s->attribute_run_empty)) break;
     if (line != RUN_LINE_ATTRIBUTE && !(attribute && line == RUN_LINE_COMMENT)) break;
     attribute = true;
     if (lexer->eof(lexer)) break;
@@ -6631,7 +6637,8 @@ static bool parse_attribute_run_check(Scanner *s, TSLexer *lexer, const bool *va
   if (checked || lexer->lookahead != '{' || !valid_symbols[ATTRIBUTE_RUN_CHECK] ||
       !valid_symbols[BLOCK_CLOSE] || valid_symbols[ERROR] ||
       // A caption above ends in a token of its own first.
-      valid_symbols[CLOSE_PARAGRAPH] || (s->state & STATE_PROVEN_RUN) || line_column(s, lexer) != 0) {
+      valid_symbols[CLOSE_PARAGRAPH] || valid_symbols[FRONTMATTER_REST] ||
+      (s->state & STATE_PROVEN_RUN) || line_column(s, lexer) != 0) {
     return false;
   }
   mark_end(s, lexer);
